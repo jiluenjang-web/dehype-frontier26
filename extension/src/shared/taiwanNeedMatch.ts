@@ -1,6 +1,6 @@
 import type { NeedMatchAssessment, NeedMatchItem, NeedMatchResult } from "./needMatch";
 import type { UserNeed } from "./userNeed";
-import { parseTwdPrice } from "./priceComparison";
+import { parseMarketplacePrice, parseTwdPrice } from "./priceComparison";
 
 export const TAIWAN_NEED_MATCH_GET = "DEHYPE_TAIWAN_NEED_MATCH_GET";
 export const TAIWAN_NEED_MATCH_UPDATED = "DEHYPE_TAIWAN_NEED_MATCH_UPDATED";
@@ -11,6 +11,7 @@ export interface TaiwanNeedMatchFacts {
   price?: string | undefined;
   variant?: string | undefined;
   description?: string | undefined;
+  marketplace?: boolean;
 }
 
 export interface TaiwanNeedMatchView {
@@ -19,7 +20,8 @@ export interface TaiwanNeedMatchView {
 }
 
 export function evaluateTaiwanNeedMatch(facts: TaiwanNeedMatchFacts, need: UserNeed): NeedMatchResult {
-  const amount = facts.price ? parseTwdPrice(facts.price, true)?.price : undefined;
+  const price = facts.price ? (facts.marketplace ? parseMarketplacePrice(facts.price) : parseTwdPrice(facts.price, true)) : undefined;
+  const amount = price?.price;
   let budget: NeedMatchAssessment | null = null;
   if (need.minBudget !== null || need.maxBudget !== null) {
     if (amount === undefined || !Number.isFinite(amount)) {
@@ -28,7 +30,7 @@ export function evaluateTaiwanNeedMatch(facts: TaiwanNeedMatchFacts, need: UserN
       const within = amount >= (need.minBudget ?? 0) && amount <= (need.maxBudget ?? Infinity);
       budget = {
         status: within ? "matched" : "mismatched",
-        explanation: `頁面標價 NT$${amount.toLocaleString("zh-TW")}，${within ? "在預算內" : "超出預算範圍"}。`,
+        explanation: `頁面標價 ${price?.currency === "TWD" ? "NT$" : `${price?.currency} `}${amount.toLocaleString("zh-TW")}，${within ? "在預算內" : "超出預算範圍"}。`,
       };
     }
   }
@@ -38,7 +40,9 @@ export function evaluateTaiwanNeedMatch(facts: TaiwanNeedMatchFacts, need: UserN
     const term = normalize(requirement);
     const supported = term.length >= 2 && evidence.some((value) =>
       !/(?:不含|無添加|沒有|未配備|不支援|不包含|不適用|\b(?:without|not|no)\b)/i.test(value) &&
-      value.split(/[|｜【】()[\]（）\n·]/).some((segment) => normalize(segment) === term));
+      value.split(/[|｜【】()[\]（）\n·]/).some((segment) => normalize(segment) === term ||
+        (facts.marketplace && /^[a-z0-9][a-z0-9 -]+$/.test(term) &&
+          new RegExp(`(?:^|[^a-z0-9])${term}(?:$|[^a-z0-9])`).test(normalize(segment)))));
     return {
       requirement,
       status: supported ? (exclude ? "mismatched" : "matched") : "unknown",

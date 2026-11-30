@@ -1,22 +1,23 @@
-import { readPromotionPage, taiwanProductRetailer } from "./promotionPageAdapters";
+import { readPromotionPage, productPageRetailer } from "./promotionPageAdapters";
 import { findTaiwanNeutralRoot, findTaiwanNeutralizationTargets } from "./taiwanNeutralization";
 import { visibleProductText } from "./taiwanProductReader";
 import { readTaiwanSearchLocation } from "../shared/taiwanPriceSearch";
 import { parseTwdPrice } from "../shared/priceComparison";
-import type { TaiwanRetailer } from "../shared/structuredOffers";
+import { isUsRetailer, type Retailer } from "../shared/retailers";
 
-export function createTaiwanReplayAdapter(retailer: TaiwanRetailer) {
-  const isSupportedPage = (url: string): boolean => taiwanProductRetailer(url) === retailer;
+export function createTaiwanReplayAdapter(retailer: Retailer) {
+  const isSupportedPage = (url: string): boolean => productPageRetailer(url) === retailer;
   return {
     isSupportedPage,
     isLinkSourcePage: (url: string) => isSupportedPage(url) || readTaiwanSearchLocation(url)?.retailer === retailer,
     findInteractionRoot: (document: Document) => findTaiwanNeutralRoot(document, retailer),
     extractProductInfo(document: Document, url: string) {
       const snapshot = readPromotionPage(document, url, false);
-      const price = snapshot.preview?.price && parseTwdPrice(snapshot.preview.price);
+      const twdPrice = snapshot.preview?.price && parseTwdPrice(snapshot.preview.price);
+      const price = isUsRetailer(retailer) ? snapshot.currentPrice : twdPrice ? `NT$${twdPrice.price}` : undefined;
       return {
         name: { id: "replay-name", value: snapshot.product },
-        ...(price && { currentPrice: { id: "replay-price", value: `NT$${price.price}` } }),
+        ...(price && { currentPrice: { id: "replay-price", value: price } }),
         ...(snapshot.variant && { selectedVariant: snapshot.variant.slice(0, 160) }),
       };
     },

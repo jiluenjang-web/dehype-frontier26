@@ -295,17 +295,17 @@ function actionForElement(element: Element): DecisionAction | undefined {
 }
 
 export function taiwanReplayAction(element: Element): DecisionAction | undefined {
-  const control = element.closest('button, [role="button"], a, [data-regression^="product_button_"], input[type="button"]');
+  const control = element.closest('button, [role="button"], a, [data-regression^="product_button_"], input[type="button"], #add-to-cart-button, #buy-now-button');
   if (!control || control.matches(':disabled, [aria-disabled="true"]')) return undefined;
   const regression = control.getAttribute("data-regression");
-  if (regression === "product_button_addToCart") return "ADD_TO_CART";
-  if (regression === "product_button_buyNow") return "CHECKOUT";
+  if (regression === "product_button_addToCart" || control.matches('#add-to-cart-button, #atcBtn_btn_1')) return "ADD_TO_CART";
+  if (regression === "product_button_buyNow" || control.matches('#buy-now-button, #binBtn_btn_1')) return "CHECKOUT";
   const inputValue = control instanceof HTMLInputElement ? control.value : undefined;
   for (const label of [control.getAttribute("aria-label"), control.getAttribute("title"), inputValue, control.textContent]) {
     const text = label?.normalize("NFKC").replace(/\s+/g, " ").trim();
     if (!text) continue;
     if (/^(?:加入購物車|加入購物袋|放入購物車|加到購物車|Add to cart|Add to bag)$/i.test(text)) return "ADD_TO_CART";
-    if (/^(?:立即購買|直接購買|立即訂購|結帳|Buy now|Checkout)$/i.test(text)) return "CHECKOUT";
+    if (/^(?:立即購買|直接購買|立即訂購|結帳|Buy (?:it )?now|Checkout)$/i.test(text)) return "CHECKOUT";
     if (/^(?:移除購物車|從購物車移除|Remove from cart)$/i.test(text)) return "REMOVE_FROM_CART";
   }
   return undefined;

@@ -1,9 +1,10 @@
 import type { AuditSnapshot } from "../shared/promotionAudit";
-import type { TaiwanRetailer } from "../shared/structuredOffers";
-import { extractShopeeProductPreview, isShopeeOrigin, isShopeeProductPage } from "./shopeeProductAdapter";
-import { extractMomoProductPreview, isMomoOrigin, isMomoProductPage } from "./momoProductAdapter";
-import { extractPchomeProductPreview, isPchomeOrigin, isPchomeProductPage } from "./pchomeProductAdapter";
-import { parseTaiwanProductUrl } from "./taiwanProductReader";
+import { isUsRetailer, type Retailer } from "../shared/retailers";
+import { taiwanProductIdentity, taiwanSearchRetailerForOrigin } from "../shared/taiwanPriceSearch";
+import { extractUsProductPreview } from "./usProductAdapter";
+import { extractShopeeProductPreview, isShopeeProductPage } from "./shopeeProductAdapter";
+import { extractMomoProductPreview, isMomoProductPage } from "./momoProductAdapter";
+import { extractPchomeProductPreview, isPchomeProductPage } from "./pchomeProductAdapter";
 import { TemuProductAdapter } from "./temuProductAdapter";
 
 interface PromotionPageAdapter {
@@ -23,20 +24,22 @@ const adapters: PromotionPageAdapter[] = [
   { isSupportedPage: isPchomeProductPage, extractPromotionSnapshot: (document, _url, includeOffers) => extractPchomeProductPreview(document, includeOffers) },
 ];
 
-export function isTaiwanRetailOrigin(pageUrl: string): boolean {
-  const url = parseTaiwanProductUrl(pageUrl);
-  return url !== null && (isShopeeOrigin(url) || isMomoOrigin(url) || isPchomeOrigin(url));
+export function isSupportedRetailOrigin(pageUrl: string): boolean {
+  return taiwanSearchRetailerForOrigin(pageUrl) !== undefined;
 }
 
-export function taiwanProductRetailer(url: string): TaiwanRetailer | undefined {
+export function productPageRetailer(url: string): Retailer | undefined {
   if (isShopeeProductPage(url)) return "shopee";
   if (isMomoProductPage(url)) return "momo";
   if (isPchomeProductPage(url)) return "pchome";
-  return undefined;
+  const identity = taiwanProductIdentity(url);
+  return identity && isUsRetailer(identity.retailer) ? identity.retailer : undefined;
 }
 
 export function readPromotionPage(document: Document, url: string, includeOffers = true): AuditSnapshot {
+  const retailer = productPageRetailer(url);
+  if (retailer && isUsRetailer(retailer)) return extractUsProductPreview(document, retailer, includeOffers);
   const adapter = adapters.find((candidate) => candidate.isSupportedPage(url));
-  if (!adapter) throw new Error("請開啟 Temu、蝦皮、momo 或 PChome 24h 商品頁，或在側欄貼上優惠條款。");
+  if (!adapter) throw new Error("請開啟支援的商品頁，或在側欄貼上優惠條款。");
   return adapter.extractPromotionSnapshot(document, url, includeOffers);
 }

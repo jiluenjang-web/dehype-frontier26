@@ -39,6 +39,7 @@ export interface InlineRebuildHandle {
   readonly appliedFields: ProductInfoField[];
   readonly suppressedElementCount: number;
   readonly deemphasizedElementCount: number;
+  readonly rewrittenElementCount: number;
   targetsAreConnected(): boolean;
   neutralizeNewElements(): number;
   restore(): void;
@@ -251,6 +252,9 @@ export function applyInlineRebuild(
       return [...neutralizations.values()].filter(
         ({ marker }) => marker === DEEMPHASIZED_MARKER,
       ).length;
+    },
+    get rewrittenElementCount() {
+      return [...neutralizations.values()].filter(({ action }) => action === "rewrite-text").length;
     },
     targetsAreConnected: () =>
       replacements.every(

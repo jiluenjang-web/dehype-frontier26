@@ -1,7 +1,7 @@
 import "./sidepanel.css";
 import "./decisionReplay.css";
 import { buildDecisionTrace } from "../shared/decisionTrace.ts";
-import { isTaiwanRetailer, taiwanRetailers } from "../shared/structuredOffers.ts";
+import { isRetailer, retailers } from "../shared/retailers.ts";
 import {
   loadUserNeed,
   USER_NEED_STORAGE_KEY,
@@ -259,9 +259,9 @@ function actionLabel(action, hasProduct) {
 }
 
 function productContext(product) {
-  return [isTaiwanRetailer(product?.retailer) ? taiwanRetailers[product.retailer] : undefined, product?.selectedVariant].filter(Boolean).join(" · ");
+  return [isRetailer(product?.retailer) ? retailers[product.retailer] : undefined, product?.selectedVariant].filter(Boolean).join(" · ");
 }
 function formatTime(timestamp) { return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
 function formatDuration(durationMs) { return `${Math.round(durationMs / 1000)}s`; }
-function formatMoney(value, currency) { return `${currency === "TWD" ? "NT$" : "$"}${Math.abs(value).toFixed(2)}`; }
+function formatMoney(value, currency) { return `${currency === "TWD" ? "NT$" : currency ? `${currency} ` : "$"}${Math.abs(value).toFixed(2)}`; }
 function escapeHtml(value) { return String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[character]); }

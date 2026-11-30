@@ -16,6 +16,7 @@ export type AuditSnapshot = {
   product: string;
   variant?: string;
   lines: AuditLine[];
+  currentPrice?: string;
   prices?: VariantPrices;
   preview?: { platform: TaiwanRetailer; price?: string; offers?: StructuredOffer[] };
 };
@@ -75,6 +76,7 @@ export function isAuditSnapshot(value: unknown): value is AuditSnapshot {
     "product" in value && typeof value.product === "string" &&
     (!("variant" in value) || value.variant === undefined || typeof value.variant === "string") &&
     "lines" in value && isAuditLines(value.lines) &&
+    (!('currentPrice' in value) || (typeof value.currentPrice === "string" && value.currentPrice.length <= 50)) &&
     (!("prices" in value) || isVariantPrices(value.prices)) &&
     (!("preview" in value) || isProductPreview(value.preview));
 }

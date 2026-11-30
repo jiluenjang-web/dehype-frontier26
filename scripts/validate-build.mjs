@@ -23,6 +23,11 @@ const supportedContentMatches = [
   "https://m.momoshop.com.tw/goods.momo*",
   "https://24h.pchome.com.tw/prod/*",
   "https://24h.pchome.com.tw/search/*",
+  ...["amazon.com", "www.amazon.com"].flatMap((host) =>
+    ["/dp/*", "/*/dp/*", "/gp/product/*", "/s*"].map((path) => `https://${host}${path}`)),
+  ...["ebay.com", "www.ebay.com"].flatMap((host) =>
+    ["/itm/*", "/sch/i.html*"].map((path) => `https://${host}${path}`)),
+  "https://itm.ebaydesc.com/itmdesc/*",
 ];
 const providerHosts = [
   "https://api.openai.com/*",
@@ -69,6 +74,10 @@ for (const manifest of [sourceManifest, builtManifest]) {
     matches.some((match) => !supportedContentMatches.includes(match))
   ) {
     throw new Error("Content scripts must match supported retailer product and search paths and Temu origins only.");
+  }
+  const frames = manifest.content_scripts.filter((entry) => entry.all_frames);
+  if (frames.length !== 1 || frames[0].matches.length !== 1 || frames[0].matches[0] !== "https://itm.ebaydesc.com/itmdesc/*") {
+    throw new Error("Only the official eBay item description path may use a frame content script.");
   }
 }
 

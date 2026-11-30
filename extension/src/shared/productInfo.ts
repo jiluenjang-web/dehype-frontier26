@@ -1,4 +1,4 @@
-import type { TaiwanRetailer } from "./structuredOffers";
+import type { Retailer } from "./retailers";
 
 /** One extracted product field and the DOM node it came from. */
 export interface ProductElement {
@@ -77,6 +77,7 @@ export interface RebuildCurrentProductResponse {
   appliedFields: ProductInfoField[];
   suppressedElementCount: number;
   deemphasizedElementCount: number;
+  rewrittenElementCount?: number;
   fallbackReason?: string;
 }
 
@@ -95,6 +96,7 @@ export interface GetPageStateResponse {
   supportedProduct: boolean;
   priceComparisonSupported?: boolean;
   localNeutralization?: boolean;
+  retailer?: Retailer;
 }
 
 export interface PriceComparisonRequest {
@@ -114,7 +116,8 @@ export interface GenerateSearchKeywordResponse {
 export interface PriceComparisonResult {
   type: "DEHYPE_PRICE_COMPARISON_RESULT";
   source: "api" | "dom";
-  retailer?: TaiwanRetailer;
+  retailer?: Retailer;
+  referenceCurrency?: string;
   productName: string;
   searchKeyword: string;
   products: Array<{
@@ -318,7 +321,9 @@ export function isRebuildCurrentProductResponse(
     Array.isArray(value.appliedFields) &&
     (value.appliedFields.length > 0 ||
       (value.source === "structural" &&
-        typeof value.suppressedElementCount === "number" && value.suppressedElementCount > 0)) &&
+        ((typeof value.suppressedElementCount === "number" && value.suppressedElementCount > 0) ||
+          (typeof value.deemphasizedElementCount === "number" && value.deemphasizedElementCount > 0) ||
+          (typeof value.rewrittenElementCount === "number" && value.rewrittenElementCount > 0)))) &&
     value.appliedFields.every(
       (field) =>
         typeof field === "string" &&
@@ -332,6 +337,8 @@ export function isRebuildCurrentProductResponse(
     typeof value.deemphasizedElementCount === "number" &&
     Number.isInteger(value.deemphasizedElementCount) &&
     value.deemphasizedElementCount >= 0 &&
+    (value.rewrittenElementCount === undefined || (typeof value.rewrittenElementCount === "number" &&
+      Number.isInteger(value.rewrittenElementCount) && value.rewrittenElementCount >= 0)) &&
     (value.fallbackReason === undefined ||
       typeof value.fallbackReason === "string")
   );

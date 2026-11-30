@@ -40,7 +40,7 @@ describe("promotion page routing", () => {
     "invalid URL",
   ])("rejects non-product or unrelated URLs %s", (url) => {
     expect(() => readPromotionPage(parse("<main><h1>環保杯</h1></main>"), url)).toThrow(
-      "請開啟 Temu、蝦皮、momo 或 PChome 24h 商品頁",
+      "請開啟支援的商品頁",
     );
   });
 

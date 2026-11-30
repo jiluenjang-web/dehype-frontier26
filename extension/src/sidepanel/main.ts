@@ -21,7 +21,7 @@ import {
 } from "../shared/needMatch.js";
 import { TAIWAN_NEED_MATCH_GET, TAIWAN_NEED_MATCH_UPDATED, type TaiwanNeedMatchView } from "../shared/taiwanNeedMatch.js";
 import { isTaiwanPriceSearchPlan, readTaiwanSearchLocation, taiwanSearchProductLink, taiwanSearchUrl } from "../shared/taiwanPriceSearch.js";
-import { isTaiwanRetailer, taiwanRetailers } from "../shared/structuredOffers.js";
+import { isRetailer, isUsRetailer, retailers } from "../shared/retailers.js";
 import { compareTaiwanPrices } from "./taiwanPriceComparison.js";
 import {
   createPriceBins,
@@ -45,7 +45,7 @@ import {
 } from "./userNeed.js";
 
 import { bindPromotionAudit } from "./promotionAudit.js";
-import { taiwanProductRetailer } from "../adapters/promotionPageAdapters";
+import { productPageRetailer } from "../adapters/promotionPageAdapters";
 
 type ViewName = "home" | "needs" | "prices" | "settings" | "audit";
 bindPromotionAudit();
@@ -95,6 +95,7 @@ const modelInput = requiredElement<HTMLInputElement>("#model");
 const apiKeyInput = requiredElement<HTMLInputElement>("#api-key");
 const consentInput = requiredElement<HTMLInputElement>("#remote-consent");
 const taiwanNeedConsentInput = requiredElement<HTMLInputElement>("#taiwan-need-ai-consent");
+const usNeedConsentInput = requiredElement<HTMLInputElement>("#us-need-ai-consent");
 const saveSettingsButton = requiredElement<HTMLButtonElement>("#save-settings-button");
 const settingsSummary = requiredElement<HTMLElement>("#settings-summary");
 const aiSetupNotice = requiredElement<HTMLButtonElement>("#ai-setup-notice");
@@ -266,6 +267,7 @@ async function initializeSettings(): Promise<void> {
     if (settings.apiKey) apiKeyInput.value = settings.apiKey;
     consentInput.checked = settings.state === "remote" && settings.consentVersion === AI_REMOTE_CONSENT_VERSION;
     taiwanNeedConsentInput.checked = settings.state === "remote" && settings.taiwanNeedMatchConsent === true;
+    usNeedConsentInput.checked = settings.state === "remote" && settings.usNeedMatchConsent === true;
     renderSettingsSummary(settings);
   } catch (error) {
     setStatus(errorMessage(error), "error");
@@ -287,6 +289,7 @@ function showView(view: ViewName): void {
 async function initializePageState(): Promise<void> {
   const revision = ++pageStateRevision;
   let taiwanTabId: number | undefined;
+  let retailer;
   localNeutralization = false;
   priceComparisonSupported = false;
   setProductAvailability("checking");
@@ -298,7 +301,8 @@ async function initializePageState(): Promise<void> {
       return;
     }
     const tabUrl = typeof tab.url === "string" ? tab.url : "";
-    localNeutralization = Boolean(taiwanProductRetailer(tabUrl));
+    retailer = productPageRetailer(tabUrl);
+    localNeutralization = Boolean(retailer);
     priceComparisonSupported = localNeutralization || isSupportedTemuProductUrl(tabUrl) || Boolean(readTaiwanSearchLocation(tabUrl));
     if (localNeutralization) taiwanTabId = tab.id;
     try {
@@ -307,6 +311,7 @@ async function initializePageState(): Promise<void> {
       });
       if (revision !== pageStateRevision) return;
       if (isPageStateResponse(response)) {
+        retailer = response.retailer ?? retailer;
         localNeutralization = response.localNeutralization === true || localNeutralization;
         priceComparisonSupported = response.priceComparisonSupported ?? (response.supportedProduct || response.priceComparisonActive);
         if (localNeutralization) taiwanTabId = tab.id;
@@ -334,6 +339,9 @@ async function initializePageState(): Promise<void> {
       if (activeTaiwanTabId !== taiwanTabId) hideNeedMatchAnalysis();
       activeTaiwanTabId = taiwanTabId;
       taiwanNeedBudgetNote.hidden = activeTaiwanTabId === undefined;
+      taiwanNeedBudgetNote.textContent = retailer && isUsRetailer(retailer)
+        ? "Budget amounts use the currency shown for the item. No currency conversion is applied."
+        : "Budget amounts are in New Taiwan dollars on this site.";
       void initializeNeedMatchAnalysis();
     }
   }
@@ -356,7 +364,7 @@ function setProductAvailability(
     neutralizeCard.dataset.state = "unavailable";
     neutralizeState.textContent = "Unavailable";
     neutralizeHeading.textContent = "Open a supported product";
-    neutralizeDescription.textContent = "Open a Temu, Shopee Taiwan, momo, or PChome 24h product page.";
+    neutralizeDescription.textContent = "Open a product on Temu, Shopee Taiwan, momo, PChome 24h, Amazon.com, or eBay.com.";
   } else {
     setNeutralized(isNeutralized);
   }
@@ -382,7 +390,7 @@ async function toggleNeutralize(): Promise<void> {
       const message = useAiForTaiwanRetail
         ? result.source === "model"
           ? "AI rewrote product text. You can restore the original page at any time."
-          : "Promotional elements hidden locally. AI did not supply an applicable rewrite."
+          : "Promotional pressure reduced locally. AI did not supply an applicable rewrite."
         : "Promotional pressure reduced on this page.";
       setStatus(message, "success");
     }
@@ -445,6 +453,7 @@ async function saveCurrentSettings({ allowStructuralFallback = false }: { allowS
   return saveAiSettings(chrome.storage.local, {
     ...base, consentVersion: AI_REMOTE_CONSENT_VERSION,
     ...(taiwanNeedConsentInput.checked && { taiwanNeedMatchConsent: true }),
+    ...(usNeedConsentInput.checked && { usNeedMatchConsent: true }),
   });
 }
 
@@ -653,7 +662,7 @@ async function requestPriceComparison(): Promise<void> {
       const plan = response;
       officialSearchLink.href = taiwanSearchUrl(plan.retailer, plan.searchKeyword);
       officialSearchLink.hidden = false;
-      priceStatus.textContent = `正在搜尋 ${taiwanRetailers[plan.retailer]}「${plan.searchKeyword}」…`;
+      priceStatus.textContent = `正在搜尋 ${retailers[plan.retailer]}「${plan.searchKeyword}」…`;
       response = await compareTaiwanPrices(chrome.tabs, plan, controller.signal);
       if (!response) {
         officialSearchLink.href = taiwanSearchUrl(plan.retailer, plan.fallbackKeyword ?? plan.searchKeyword);
@@ -709,7 +718,7 @@ function clearPriceComparisonView(): void {
 function renderPriceComparison(data: PriceComparisonResult): void {
   showView("prices");
   priceStatus.textContent = data.retailer
-    ? `${taiwanRetailers[data.retailer]}站內關鍵字「${data.searchKeyword}」有 ${data.products.length} 筆可比標價。${data.products.length < 3 ? "樣本偏少。" : ""}金額未另扣優惠券或加入運費。`
+    ? `${retailers[data.retailer]}站內關鍵字「${data.searchKeyword}」有 ${data.products.length} 筆可比標價。${data.products.length < 3 ? "樣本偏少。" : ""}金額未另扣優惠券或加入運費。`
     : "";
   if (data.retailer) {
     const retailer = data.retailer;
@@ -735,8 +744,9 @@ function renderPriceComparison(data: PriceComparisonResult): void {
   requiredElement<HTMLElement>("#price-median").textContent = formatPrice(data.median, data.products[0]?.currency);
   requiredElement<HTMLElement>("#price-max").textContent = formatPrice(data.max, data.products[0]?.currency);
   const currency = data.products[0]?.currency ?? "unknown currency";
-  const userNeed = readSavedNeedForChart();
-  priceBudgetLabel.textContent = budgetLabel(userNeed, currency);
+  const matchingCurrency = !data.referenceCurrency || data.referenceCurrency === currency;
+  const userNeed = matchingCurrency ? readSavedNeedForChart() : emptyUserNeed();
+  priceBudgetLabel.textContent = matchingCurrency ? budgetLabel(userNeed, currency) : `商品幣別 ${data.referenceCurrency}，搜尋結果幣別 ${currency}`;
   const bins = createPriceBins(data.products.map(({ price }) => price));
   priceChart.replaceChildren(...createPriceBars(bins, currency, userNeed));
 }
@@ -791,7 +801,7 @@ function formatPrice(value: number, currency = ""): string {
 
 function isPriceComparisonResult(value: unknown): value is PriceComparisonResult {
   return isRecord(value) && value.type === "DEHYPE_PRICE_COMPARISON_RESULT" && (value.source === "api" || value.source === "dom") &&
-    (value.retailer === undefined || isTaiwanRetailer(value.retailer)) && Array.isArray(value.products) && typeof value.productName === "string" &&
+    (value.retailer === undefined || isRetailer(value.retailer)) && Array.isArray(value.products) && typeof value.productName === "string" &&
     typeof value.searchKeyword === "string" && typeof value.min === "number" && typeof value.max === "number" && typeof value.median === "number";
 }
 
@@ -806,7 +816,8 @@ function isPageStateResponse(value: unknown): value is GetPageStateResponse {
     typeof value.priceComparisonActive === "boolean" &&
     (value.priceComparisonSupported === undefined || typeof value.priceComparisonSupported === "boolean") &&
     typeof value.supportedProduct === "boolean" &&
-    (value.localNeutralization === undefined || typeof value.localNeutralization === "boolean");
+    (value.localNeutralization === undefined || typeof value.localNeutralization === "boolean") &&
+    (value.retailer === undefined || isRetailer(value.retailer));
 }
 
 function isSupportedTemuProductUrl(value: string): boolean {

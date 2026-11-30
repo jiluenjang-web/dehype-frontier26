@@ -1,6 +1,6 @@
-import { MAX_RESULTS, parseTwdPrice, summarizePrices, type ComparableProduct } from "./priceComparison";
+import { MAX_RESULTS, parseMarketplacePrice, parseTwdPrice, summarizePrices, type ComparableProduct } from "./priceComparison";
 import type { PriceComparisonResult } from "./productInfo";
-import { isTaiwanRetailer, type TaiwanRetailer } from "./structuredOffers";
+import { isRetailer, isUsRetailer, type Retailer } from "./retailers";
 
 export const TAIWAN_PRICE_SEARCH_PLAN = "DEHYPE_TAIWAN_PRICE_SEARCH_PLAN";
 export const TAIWAN_PRICE_SEARCH_READ = "DEHYPE_TAIWAN_PRICE_SEARCH_READ";
@@ -9,22 +9,32 @@ const sites = {
   shopee: { origin: "https://shopee.tw", hosts: ["shopee.tw", "www.shopee.tw"] },
   momo: { origin: "https://www.momoshop.com.tw", hosts: ["www.momoshop.com.tw", "m.momoshop.com.tw"] },
   pchome: { origin: "https://24h.pchome.com.tw", hosts: ["24h.pchome.com.tw"] },
+  amazon: { origin: "https://www.amazon.com", hosts: ["www.amazon.com", "amazon.com"] },
+  ebay: { origin: "https://www.ebay.com", hosts: ["www.ebay.com", "ebay.com"] },
 };
+const siteNames = ["shopee", "momo", "pchome", "amazon", "ebay"] as const;
 
 export interface TaiwanPriceSearchPlan {
   type: typeof TAIWAN_PRICE_SEARCH_PLAN;
-  retailer: TaiwanRetailer;
+  retailer: Retailer;
   productId: string;
   productName: string;
   searchKeyword: string;
   fallbackKeyword?: string;
+  currency?: string;
 }
 
-export type TaiwanPriceSearchReadRequest = { type: typeof TAIWAN_PRICE_SEARCH_READ; retailer: TaiwanRetailer; keyword: string };
+export type TaiwanPriceSearchReadRequest = { type: typeof TAIWAN_PRICE_SEARCH_READ; retailer: Retailer; keyword: string };
 export type TaiwanPriceSearchReadResponse = { type: typeof TAIWAN_PRICE_SEARCH_READ; products: ComparableProduct[] };
 
-export function taiwanSearchUrl(retailer: TaiwanRetailer, keyword: string): string {
+export function taiwanSearchUrl(retailer: Retailer, keyword: string): string {
   const { origin } = sites[retailer];
+  if (retailer === "amazon" || retailer === "ebay") {
+    const url = new URL(retailer === "amazon" ? "/s" : "/sch/i.html", origin);
+    url.searchParams.set(retailer === "amazon" ? "k" : "_nkw", keyword);
+    if (retailer === "ebay") url.searchParams.set("LH_BIN", "1");
+    return url.href;
+  }
   if (retailer === "shopee") {
     const url = new URL("/search", origin);
     url.searchParams.set("keyword", keyword);
@@ -33,9 +43,15 @@ export function taiwanSearchUrl(retailer: TaiwanRetailer, keyword: string): stri
   return new URL(`/search/${encodeURIComponent(keyword)}`, origin).href;
 }
 
-export function readTaiwanSearchLocation(rawUrl: string): { retailer: TaiwanRetailer; keyword: string } | undefined {
+export function readTaiwanSearchLocation(rawUrl: string): { retailer: Retailer; keyword: string } | undefined {
   const url = parseHttps(rawUrl);
   if (!url) return undefined;
+  const usRetailer = sites.amazon.hosts.includes(url.hostname) && url.pathname === "/s" ? "amazon"
+    : sites.ebay.hosts.includes(url.hostname) && url.pathname === "/sch/i.html" ? "ebay" : undefined;
+  if (usRetailer) {
+    const keyword = url.searchParams.get(usRetailer === "amazon" ? "k" : "_nkw")?.trim();
+    return validKeyword(keyword) ? { retailer: usRetailer, keyword } : undefined;
+  }
   if (sites.shopee.hosts.includes(url.hostname) && url.pathname === "/search") {
     const keyword = url.searchParams.get("keyword")?.trim();
     return validKeyword(keyword) ? { retailer: "shopee", keyword } : undefined;
@@ -51,10 +67,19 @@ export function readTaiwanSearchLocation(rawUrl: string): { retailer: TaiwanReta
   }
 }
 
-export function taiwanSearchProductLink(retailer: TaiwanRetailer, rawUrl: string): { productId: string; productUrl: string } | undefined {
+export function taiwanSearchProductLink(retailer: Retailer, rawUrl: string): { productId: string; productUrl: string } | undefined {
   const url = parseHttps(rawUrl);
   const { hosts, origin } = sites[retailer];
   if (!url || !hosts.includes(url.hostname)) return undefined;
+  if (retailer === "amazon") {
+    const id = /^\/(?:[^/]+\/)?dp\/([A-Z0-9]{10})(?:\/ref=[^/]*)?\/?$|^\/gp\/product\/([A-Z0-9]{10})(?:\/ref=[^/]*)?\/?$/i.exec(url.pathname);
+    const asin = (id?.[1] ?? id?.[2])?.toUpperCase();
+    return asin ? { productId: asin, productUrl: `${origin}/dp/${asin}` } : undefined;
+  }
+  if (retailer === "ebay") {
+    const id = /^\/itm\/(?:[^/]+\/)?(\d{9,15})\/?$/.exec(url.pathname)?.[1];
+    return id ? { productId: id, productUrl: `${origin}/itm/${id}` } : undefined;
+  }
   if (retailer === "shopee") {
     const match = /^\/product\/(\d+)\/(\d+)\/?$|^\/[^/]+-i\.(\d+)\.(\d+)\/?$/.exec(url.pathname);
     const shop = match?.[1] ?? match?.[3];
@@ -72,17 +97,17 @@ export function taiwanSearchProductLink(retailer: TaiwanRetailer, rawUrl: string
   return partner?.[1] && partner[2] ? { productId: partner[2], productUrl: `${origin}/TP/${partner[1]}/goodsDetail/${partner[2]}` } : undefined;
 }
 
-export function taiwanProductIdentity(url: string): { retailer: TaiwanRetailer; productId: string; productUrl: string } | undefined {
-  for (const retailer of ["shopee", "momo", "pchome"] as const) {
+export function taiwanProductIdentity(url: string): { retailer: Retailer; productId: string; productUrl: string } | undefined {
+  for (const retailer of siteNames) {
     const link = taiwanSearchProductLink(retailer, url);
     if (link) return { retailer, ...link };
   }
   return undefined;
 }
 
-export function taiwanSearchRetailerForOrigin(rawUrl: string): TaiwanRetailer | undefined {
+export function taiwanSearchRetailerForOrigin(rawUrl: string): Retailer | undefined {
   const url = parseHttps(rawUrl);
-  return url && (["shopee", "momo", "pchome"] as const).find((retailer) => sites[retailer].hosts.includes(url.hostname));
+  return url && siteNames.find((retailer) => sites[retailer].hosts.includes(url.hostname));
 }
 
 export function taiwanSearchKeyword(title: string): string {
@@ -109,33 +134,41 @@ export function taiwanSearchFallbackKeyword(title: string, searchKeyword: string
 }
 
 export function isTaiwanPriceSearchPlan(value: unknown): value is TaiwanPriceSearchPlan {
-  return record(value) && value.type === TAIWAN_PRICE_SEARCH_PLAN && isTaiwanRetailer(value.retailer) &&
+  return record(value) && value.type === TAIWAN_PRICE_SEARCH_PLAN && isRetailer(value.retailer) &&
     typeof value.productId === "string" && Boolean(value.productId) && typeof value.productName === "string" &&
     Boolean(value.productName.trim()) && validKeyword(value.searchKeyword) &&
-    (value.fallbackKeyword === undefined || validKeyword(value.fallbackKeyword));
+    (value.fallbackKeyword === undefined || validKeyword(value.fallbackKeyword)) &&
+    (value.currency === undefined || (typeof value.currency === "string" && /^[A-Z]{3}$/.test(value.currency)));
 }
 
 export function isTaiwanPriceSearchReadRequest(value: unknown): value is TaiwanPriceSearchReadRequest {
-  return record(value) && value.type === TAIWAN_PRICE_SEARCH_READ && isTaiwanRetailer(value.retailer) && validKeyword(value.keyword);
+  return record(value) && value.type === TAIWAN_PRICE_SEARCH_READ && isRetailer(value.retailer) && validKeyword(value.keyword);
 }
 
 export function summarizeTaiwanPriceSearch(
-  retailer: TaiwanRetailer, searchKeyword: string, productName: string, input: unknown, excludedId?: string,
+  retailer: Retailer, searchKeyword: string, productName: string, input: unknown, excludedId?: string, referenceCurrency?: string,
 ): PriceComparisonResult | undefined {
   if (!Array.isArray(input)) return undefined;
   const products = new Map<string, ComparableProduct>();
   for (const candidate of input) {
-    if (products.size >= MAX_RESULTS) break;
+    if (products.size >= (isUsRetailer(retailer) ? MAX_RESULTS * 2 : MAX_RESULTS)) break;
     if (!record(candidate) || typeof candidate.name !== "string" || !candidate.name.trim() ||
       typeof candidate.productUrl !== "string" || typeof candidate.priceStr !== "string") continue;
     const link = taiwanSearchProductLink(retailer, candidate.productUrl);
-    const price = parseTwdPrice(candidate.priceStr, retailer === "momo");
+    const price = isUsRetailer(retailer) ? parseMarketplacePrice(candidate.priceStr) : parseTwdPrice(candidate.priceStr, retailer === "momo");
     if (!link || !price || price.price <= 0 || link.productId === excludedId || products.has(link.productId)) continue;
     products.set(link.productId, { ...link, ...price, name: candidate.name.trim().slice(0, 240) });
   }
-  const list = [...products.values()];
+  const groups = new Map<string, ComparableProduct[]>();
+  for (const product of products.values()) {
+    const group = groups.get(product.currency) ?? [];
+    group.push(product);
+    groups.set(product.currency, group);
+  }
+  const list = ((referenceCurrency && groups.get(referenceCurrency)) || [...groups.values()].sort((a, b) => b.length - a.length)[0] || []).slice(0, MAX_RESULTS);
   const summary = summarizePrices(list.map(({ price }) => price));
-  return summary && { ...summary, type: "DEHYPE_PRICE_COMPARISON_RESULT", source: "dom", retailer, searchKeyword, productName, products: list };
+  return summary && { ...summary, type: "DEHYPE_PRICE_COMPARISON_RESULT", source: "dom", retailer, searchKeyword, productName, products: list,
+    ...(referenceCurrency && { referenceCurrency }) };
 }
 
 function parseHttps(rawUrl: string): URL | undefined {

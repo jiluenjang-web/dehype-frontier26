@@ -214,7 +214,7 @@ async function readActivePromotionPage(): Promise<AuditSnapshot> {
   try {
     response = await chrome.tabs.sendMessage(tab.id, { type: AUDIT_REQUEST });
   } catch {
-    throw new Error("請開啟 Temu、蝦皮、momo 或 PChome 24h 商品頁並重新整理，也可直接貼上活動條款。");
+    throw new Error("請開啟支援的商品頁並重新整理，也可直接貼上活動條款。");
   }
   if (typeof response === "object" && response !== null && "type" in response && response.type === AUDIT_REQUEST) {
     if ("snapshot" in response && isAuditSnapshot(response.snapshot)) return response.snapshot;

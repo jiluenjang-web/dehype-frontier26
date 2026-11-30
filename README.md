@@ -66,8 +66,8 @@ Only the readable title and available short description are sent to the saved
 provider. If no applicable rewrite is returned, recognized promotional blocks
 are still hidden locally. **Restore original page** restores any rewritten text
 and hidden blocks so you can inspect offer wording in Promotion check.
-**User Need** compares the displayed product with your saved requirements on
-all four retailers. On the Taiwan sites, the displayed item price is compared
+**User Need** compares the displayed product with your saved requirements. On
+the Taiwan sites, the displayed item price is compared
 with your budget in NT dollars. Local matching checks explicitly listed
 criteria and leaves missing or ambiguous details as unknown. In **AI settings**
 you can opt in to automatic AI matching on the Taiwan sites for criteria that
@@ -75,7 +75,7 @@ need interpretation. It sends the product title, selected option, available
 short description, and saved text criteria to your provider. Budget matching
 stays on-device.
 
-**Price Comparing** works on all four retailers. On Shopee, momo and PChome
+**Price Comparing** works on all supported retailers. On Shopee, momo and PChome
 24h, it opens a temporary background tab on the retailer's public search path
 and sends only a keyword derived from the product name to that retailer. The
 original product page stays open. The added search-page content script reads
@@ -89,7 +89,7 @@ If the retailer blocks the background tab or the keyword is too specific,
 open the official search from the panel and use **Price Comparing** again
 from the retailer's search results.
 
-**Analysis → Decision Replay** uses one local session for all four retailers.
+**Analysis → Decision Replay** uses one local session for all supported retailers.
 The Taiwan adapters record visible product visits and their duration, supported
 product link clicks, selected option changes, and recognized cart or buy button
 clicks within the product area. The timeline shows the retailer, available
@@ -99,6 +99,21 @@ checkout forms, account pages and hidden comparison tabs are outside recording.
 Tracking parameters are dropped from stored Taiwan product links. The local
 replay is available without AI. The separate **Analyze with Gemini** action
 sends a replay summary only when Gemini and remote consent are configured.
+
+**Amazon.com and eBay.com** support product-page neutralization and restore,
+optional AI rewriting of available product text, local and optional AI Need
+Match, same-site price comparison, Decision Replay, and Promotion check for
+readable offer wording. Amazon and eBay have their own opt-in for automatic AI
+Need Match. Budgets use the price currency shown on the item. Search results in
+different currencies are kept apart, and eBay comparisons use fixed-price
+listings. Auction bids, shipping estimates, account and checkout pages stay
+outside these comparisons. The eBay AI neutralization option can also read
+short, public product wording in the item's official `itm.ebaydesc.com`
+description frame. It skips seller contact, purchase and shipping terms.
+The additional content-script paths are product and search routes on the US
+sites and the official eBay item-description frame. Product URLs in replay drop tracking parameters and search tabs run
+only when comparison is requested. No separate retailer API permissions are
+required.
 
 ### Run the demo
 

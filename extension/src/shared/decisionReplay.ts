@@ -1,6 +1,6 @@
 import type { ProductInfo } from "./productInfo";
 import { buildDecisionTrace, type DecisionTrace } from "./decisionTrace";
-import type { TaiwanRetailer } from "./structuredOffers";
+import type { Retailer } from "./retailers";
 import { taiwanProductIdentity } from "./taiwanPriceSearch";
 
 export const DECISION_REPLAY_VERSION = 1;
@@ -29,7 +29,7 @@ export interface ProductReplaySnapshot {
   productId: string;
   url: string;
   name: string;
-  retailer?: TaiwanRetailer;
+  retailer?: Retailer;
   selectedVariant?: string;
   currentPrice?: string;
   originalPrice?: string;
@@ -67,7 +67,7 @@ export interface ReplayAnalysisPayload {
   products: Array<{
     productId: string;
     name: string;
-    retailer?: TaiwanRetailer;
+    retailer?: Retailer;
     selectedVariant?: string;
     currentPrice?: string;
     originalPrice?: string;

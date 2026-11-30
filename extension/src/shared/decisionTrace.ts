@@ -1,6 +1,6 @@
 import { parseLocalizedPrice } from "../adapters/temuProductAdapter";
-import { parseTwdPrice } from "./priceComparison";
-import type { TaiwanRetailer } from "./structuredOffers";
+import { parseMarketplacePrice, parseTwdPrice } from "./priceComparison";
+import { isUsRetailer, type Retailer } from "./retailers";
 import type {
   DecisionEvent,
   DecisionSession,
@@ -11,7 +11,7 @@ import type {
 export interface DecisionTraceProduct {
   productId: string;
   name?: string;
-  retailer?: TaiwanRetailer;
+  retailer?: Retailer;
   currentPrice?: string;
   originalPrice?: string;
   discount?: string;
@@ -36,7 +36,7 @@ export interface BudgetAlignment {
   budget: number;
   finalPrice?: number;
   difference?: number;
-  currency?: "TWD";
+  currency?: string;
   status: "within-budget" | "over-budget" | "unknown";
 }
 
@@ -89,14 +89,21 @@ export function buildDecisionTrace(session: DecisionSession): DecisionTrace {
     (event.action === "ADD_TO_CART" || event.action === "CHECKOUT") && event.productId);
   const finalProductId = finalAction?.productId;
   const finalProduct = finalProductId ? productMap.get(finalProductId) : undefined;
-  const isTwd = Boolean(finalAction?.product?.retailer ?? finalProduct?.retailer);
-  const finalPriceLabel = isTwd && finalAction?.product ? finalAction.product.currentPrice
+  const retailer = finalAction?.product?.retailer ?? finalProduct?.retailer;
+  const marketplace = retailer && isUsRetailer(retailer);
+  const finalPriceLabel = retailer && finalAction?.product ? finalAction.product.currentPrice
     : finalAction?.product?.currentPrice ?? finalProduct?.currentPrice;
+  const marketPrice = marketplace && finalPriceLabel ? parseMarketplacePrice(finalPriceLabel) : undefined;
   const finalPrice = finalPriceLabel
-    ? isTwd ? parseTwdPrice(finalPriceLabel)?.price : parseLocalizedPrice(finalPriceLabel)
+    ? marketplace ? marketPrice?.price : retailer ? parseTwdPrice(finalPriceLabel)?.price : parseLocalizedPrice(finalPriceLabel)
     : undefined;
-  const budget = session.intent?.budget
-    ? isTwd ? parseTwdPrice(session.intent.budget, true)?.price : parseLocalizedPrice(session.intent.budget)
+  const currency = marketplace ? marketPrice?.currency : retailer ? "TWD" : undefined;
+  const statedBudget = session.intent?.budget;
+  const moneyBudget = marketplace && statedBudget ? parseMarketplacePrice(statedBudget) : undefined;
+  const budget = statedBudget
+    ? marketplace ? moneyBudget ? (moneyBudget.currency === currency ? moneyBudget.price : undefined)
+      : /^\s*\d+(?:[.,]\d+)*\s*$/.test(statedBudget) ? parseLocalizedPrice(statedBudget) : undefined
+      : retailer ? parseTwdPrice(statedBudget, true)?.price : parseLocalizedPrice(statedBudget)
     : undefined;
   const trace: DecisionTrace = {
     products: [...productMap.values()].map((product) => ({
@@ -123,7 +130,7 @@ export function buildDecisionTrace(session: DecisionSession): DecisionTrace {
       const difference = Math.round((budget - finalPrice) * 100) / 100;
       trace.budgetAlignment = {
         budget,
-        ...(isTwd && { currency: "TWD" }),
+        ...(currency && { currency }),
         finalPrice,
         difference,
         status: finalPrice <= budget ? "within-budget" : "over-budget",

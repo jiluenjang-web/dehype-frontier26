@@ -1,10 +1,12 @@
 import { runNeutralizeWorkflow } from "./neutralizeWorkflow.js";
 import { runNeedMatchWorkflow } from "./needMatchWorkflow.js";
 import { analyzeNeedMatch, classifyPromotionWording, type ProviderFetch } from "./aiProvider.js";
-import { isTaiwanRetailOrigin, taiwanProductRetailer } from "../adapters/promotionPageAdapters.js";
+import { isSupportedRetailOrigin, productPageRetailer } from "../adapters/promotionPageAdapters.js";
 import { readTaiwanSearchLocation, taiwanProductIdentity, taiwanSearchRetailerForOrigin } from "../shared/taiwanPriceSearch.js";
 import { isDecisionEvent, type DecisionEvent } from "../shared/decisionReplay.js";
 import { TAIWAN_NEED_MATCH_AI } from "../shared/taiwanNeedMatch.js";
+import { isUsRetailer, type Retailer } from "../shared/retailers.js";
+import { EBAY_DESCRIPTION_FRAME, EBAY_DESCRIPTION_REQUEST, isEbayDescriptionOperation } from "../shared/ebayDescription.js";
 import { loadUserNeed } from "../shared/userNeed.js";
 import { getAiSettingsStatus, loadAiSettings } from "../shared/aiSettings.js";
 import { AUDIT_AI_REQUEST, cleanAuditText, isAuditLines } from "../shared/promotionAudit.js";
@@ -55,6 +57,14 @@ if (typeof chrome !== "undefined" && chrome.sidePanel?.setPanelBehavior) {
 
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (isRecord(message) && message.type === EBAY_DESCRIPTION_REQUEST) {
+      const product = taiwanProductIdentity(sender.url ?? "");
+      if (sender.frameId !== 0 || sender.tab?.id === undefined || product?.retailer !== "ebay" ||
+        !isEbayDescriptionOperation(message.operation)) return false;
+      void chrome.tabs.sendMessage(sender.tab.id, { type: EBAY_DESCRIPTION_FRAME, itemId: product.productId, operation: message.operation })
+        .then(sendResponse, () => sendResponse(null));
+      return true;
+    }
     if (isRecord(message) && message.type === AUDIT_AI_REQUEST && isAuditLines(message.lines)) {
       if (sender.url?.split("#")[0] !== chrome.runtime.getURL("src/sidepanel/index.html") ||
         message.consent !== true) return false;
@@ -85,8 +95,8 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
       isDecisionEvent(message.event)
     ) {
       const url = sender.url ?? "";
-      if (isTaiwanRetailOrigin(url)) {
-        const productRetailer = taiwanProductRetailer(url);
+      if (isSupportedRetailOrigin(url)) {
+        const productRetailer = productPageRetailer(url);
         const completing = message.event.action === "PRODUCT_VIEW" && message.event.durationMs !== undefined;
         const retailer = completing ? taiwanSearchRetailerForOrigin(url) : productRetailer ?? readTaiwanSearchLocation(url)?.retailer;
         const product = message.event.product;
@@ -143,8 +153,9 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     }
 
     if (isRecord(message) && message.type === TAIWAN_NEED_MATCH_AI) {
-      if (sender.frameId !== 0 || !taiwanProductRetailer(sender.url ?? "")) return false;
-      void analyzeTaiwanNeedMatch(message.name, message.description)
+      const retailer = productPageRetailer(sender.url ?? "");
+      if (sender.frameId !== 0 || !retailer) return false;
+      void analyzeTaiwanNeedMatch(retailer, message.name, message.description)
         .then(sendResponse).catch(() => sendResponse(null));
       return true;
     }
@@ -296,10 +307,10 @@ export async function neutralizeWithSavedSettings(
   }
 }
 
-async function analyzeTaiwanNeedMatch(name: unknown, description: unknown) {
+async function analyzeTaiwanNeedMatch(retailer: Retailer, name: unknown, description: unknown) {
   const storage = chrome.storage.local;
   const settings = await loadAiSettings(storage);
-  if (settings.state !== "remote" || !settings.taiwanNeedMatchConsent) return null;
+  if (settings.state !== "remote" || !(isUsRetailer(retailer) ? settings.usNeedMatchConsent : settings.taiwanNeedMatchConsent)) return null;
   const need = await loadUserNeed(storage);
   if (!need || need.mustHave.length + need.niceToHave.length + need.exclude.length === 0) return null;
   if (typeof name !== "string" || name.length > 300 || !name.trim()) return null;

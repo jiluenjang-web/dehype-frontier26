@@ -58,6 +58,20 @@ export function parseTwdPrice(priceStr: string, allowBare = false): ParsedPrice 
   return Number.isFinite(price) ? { price, priceStr: text, currency: "TWD" } : undefined;
 }
 
+const listedCurrency: Record<string, string> = {
+  "$": "USD", "US$": "USD", "USD": "USD", "NT$": "TWD", "TWD": "TWD", "CA$": "CAD", "CAD": "CAD",
+  "A$": "AUD", "AU$": "AUD", "AUD": "AUD", "€": "EUR", "EUR": "EUR", "£": "GBP", "GBP": "GBP", "JPY": "JPY",
+};
+
+export function parseMarketplacePrice(input: string): ParsedPrice | undefined {
+  const match = /^(US\s*\$|NT\s*\$|CA\s*\$|AU?\s*\$|[A-Z]{3}|[$€£])\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)(?:\s*\/ea)?$/i.exec(input.normalize("NFKC").trim());
+  if (!match?.[1] || !match[2]) return undefined;
+  const currency = listedCurrency[match[1].replace(/\s/g, "").toUpperCase()];
+  const price = Number(match[2].replaceAll(",", ""));
+  if (!currency || !Number.isFinite(price)) return undefined;
+  return { price, currency, priceStr: `${currency} ${match[2]}` };
+}
+
 export function selectRandomProducts<T>(
   products: readonly T[],
   maxResults = MAX_RESULTS,

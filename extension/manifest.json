@@ -37,8 +37,25 @@
         "https://www.momoshop.com.tw/search/*",
         "https://m.momoshop.com.tw/goods.momo*",
         "https://24h.pchome.com.tw/prod/*",
-        "https://24h.pchome.com.tw/search/*"
+        "https://24h.pchome.com.tw/search/*",
+        "https://www.amazon.com/dp/*",
+        "https://www.amazon.com/*/dp/*",
+        "https://www.amazon.com/gp/product/*",
+        "https://www.amazon.com/s*",
+        "https://amazon.com/dp/*",
+        "https://amazon.com/*/dp/*",
+        "https://amazon.com/gp/product/*",
+        "https://amazon.com/s*",
+        "https://www.ebay.com/itm/*",
+        "https://www.ebay.com/sch/i.html*",
+        "https://ebay.com/itm/*",
+        "https://ebay.com/sch/i.html*"
       ],
+      "js": ["src/content/index.ts"]
+    },
+    {
+      "matches": ["https://itm.ebaydesc.com/itmdesc/*"],
+      "all_frames": true,
       "js": ["src/content/index.ts"]
     }
   ]

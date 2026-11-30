@@ -1,6 +1,9 @@
-import { isTaiwanRetailOrigin, readPromotionPage, taiwanProductRetailer, temuProductAdapter as productAdapter } from "../adapters/promotionPageAdapters";
+import { isSupportedRetailOrigin, readPromotionPage, productPageRetailer, temuProductAdapter as productAdapter } from "../adapters/promotionPageAdapters";
 import { findTaiwanNeutralRoot, findTaiwanNeutralizationTargets, readTaiwanProductCopy, usableTaiwanRewrite } from "../adapters/taiwanNeutralization";
-import type { TaiwanRetailer } from "../shared/structuredOffers";
+import { isUsRetailer, type Retailer } from "../shared/retailers";
+import { readEbayItemSpecifics } from "../adapters/usProductAdapter";
+import { ebayDescriptionItem, EBAY_DESCRIPTION_REQUEST, isEbayDescriptionLines, isEbayDescriptionOperation, type EbayDescriptionOperation } from "../shared/ebayDescription";
+import { listenForEbayDescription } from "./ebayDescriptionFrame";
 import { AUDIT_REQUEST, type AuditSnapshot } from "../shared/promotionAudit";
 import { AI_SETTINGS_KEY } from "../shared/aiSettings";
 import { validateNeedMatchResult } from "../shared/needMatch";
@@ -38,6 +41,7 @@ import {
 import {
   type ComparableProduct,
   parsePrice,
+  parseMarketplacePrice,
   selectRandomProducts,
   summarizePrices,
 } from "../shared/priceComparison";
@@ -73,6 +77,7 @@ type ContentResponse =
 
 let activeRebuild: InlineRebuildHandle | undefined;
 let activeResponse: RebuildCurrentProductResponse | undefined;
+let ebayDescriptionRestoreToken: string | undefined;
 let stopNavigationMonitor: (() => void) | undefined;
 let activeRebuildUrl: string | undefined;
 let pendingNeedMatchTimer: number | undefined;
@@ -146,7 +151,7 @@ export async function rebuildCurrentProduct(useAiForTaiwanRetail = false): Promi
   if (activeResponse && activeRebuild?.targetsAreConnected()) return activeResponse;
   if (activeRebuild) restoreCurrentProduct();
 
-  const retailer = taiwanProductRetailer(window.location.href);
+  const retailer = productPageRetailer(window.location.href);
   if (retailer) return rebuildTaiwanProduct(retailer, useAiForTaiwanRetail);
 
   const productInfo = await waitForCurrentProduct(document);
@@ -222,25 +227,34 @@ export function restoreCurrentProduct(): RestoreCurrentProductResponse {
   activeRebuild = undefined;
   activeResponse = undefined;
   taiwanOriginalCopy = undefined;
+  if (ebayDescriptionRestoreToken) {
+    void requestEbayDescription({ action: "restore", token: ebayDescriptionRestoreToken });
+    ebayDescriptionRestoreToken = undefined;
+  }
   activeRebuildUrl = undefined;
   stopNavigationMonitor?.();
   stopNavigationMonitor = undefined;
   return { type: "DEHYPE_RESTORE_CURRENT_PRODUCT_RESULT" };
 }
 
-async function rebuildTaiwanProduct(retailer: TaiwanRetailer, useAi: boolean): Promise<ContentResponse> {
+async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise<ContentResponse> {
   const pageUrl = window.location.href;
   const surface = findTaiwanNeutralRoot(document, retailer);
   if (!surface) return errorResponse("rebuild", "商品頁尚未載入，請重新整理後再試。");
   let rebuild: InlineRebuildHandle | undefined;
+  let frameRestoreToken: string | undefined;
   try {
     const snapshot = readPromotionPage(document, pageUrl);
     const copy = useAi ? readTaiwanProductCopy(surface, retailer) : [];
+    const frame = useAi && retailer === "ebay" && !copy.some(({ field }) => field === "description")
+      ? await readEbayDescriptionCopy(surface, pageUrl) : undefined;
     let modelValues: ProductInfoValueOnly = {};
     let fallbackReason: string | undefined;
-    if (copy.length > 0) {
+    if (copy.length > 0 || frame) {
       try {
-        const neutralized = await requestNeutralizedValues(Object.fromEntries(copy.map(({ field, value }) => [field, value])));
+        const values = Object.fromEntries(copy.map(({ field, value }) => [field, value]));
+        if (frame) values.description = frame.lines.join("\n");
+        const neutralized = await requestNeutralizedValues(values);
         if (neutralized.source === "model") modelValues = neutralized.productValues;
       } catch {
         // The local pass is still available if the provider request fails.
@@ -254,11 +268,23 @@ async function rebuildTaiwanProduct(retailer: TaiwanRetailer, useAi: boolean): P
       const lines = modelValues[field]?.trim().split(/\r?\n/);
       if (lines?.length !== parts.length || parts.some(({ node, original }) => !surface.contains(node) || node.data !== original)) return [];
       return parts.flatMap((part, index) => {
-        const value = usableTaiwanRewrite(part.value, lines[index]);
+        const value = usableTaiwanRewrite(part.value, lines[index], retailer);
         return value ? [{ ...part, field, value }] : [];
       });
     });
-    const source = copyRewrites.length > 0 ? "model" : "structural";
+    let frameDescription: string | undefined;
+    const frameLines = frame && modelValues.description?.trim().split(/\r?\n/);
+    if (frame && isEbayDescriptionLines(frameLines) && frame.lines.length === frameLines.length) {
+      const result = await requestEbayDescription({ action: "apply", token: frame.token, lines: frameLines });
+      if (isRecord(result) && isEbayDescriptionLines(result.lines)) {
+        frameRestoreToken = frame.token;
+        frameDescription = result.lines.join("\n");
+      }
+      if (window.location.href !== pageUrl || !surface.isConnected) {
+        throw new Error("商品頁已變更，請在目前的商品頁重新操作。");
+      }
+    }
+    const source = copyRewrites.length > 0 || frameDescription ? "model" : "structural";
     if (useAi && source === "structural") fallbackReason = "AI did not supply applicable changes to this product’s text.";
     rebuild = applyInlineRebuild(document, undefined, {
       source,
@@ -267,11 +293,13 @@ async function rebuildTaiwanProduct(retailer: TaiwanRetailer, useAi: boolean): P
       preservedProductSurface: surface,
       onRestore: restoreCurrentProduct,
     });
-    if (rebuild.suppressedElementCount === 0 && rebuild.appliedFields.length === 0) {
+    const appliedFields = frameDescription ? [...rebuild.appliedFields, "description" as const] : rebuild.appliedFields;
+    if (rebuild.suppressedElementCount === 0 && rebuild.rewrittenElementCount === 0 && rebuild.deemphasizedElementCount === 0 && appliedFields.length === 0) {
       rebuild.restore();
       return errorResponse("rebuild", useAi ? "沒有可套用的 AI 文案改寫，也沒有辨識到可安全隱藏的促購區塊。" : "這個商品頁沒有辨識到可安全隱藏的促購區塊。");
     }
     const productInfo: ProductInfo = { name: { id: "dehype-preserved-product-name", value: snapshot.product } };
+    if (frameDescription) productInfo.description = { id: "dehype-product-description", value: frameDescription };
     for (const { field, parts } of copy) {
       if (rebuild.appliedFields.includes(field)) {
         productInfo[field] = { id: `dehype-product-${field}`, value: parts.map(({ node }) => node.data.trim()).join("\n") };
@@ -280,14 +308,16 @@ async function rebuildTaiwanProduct(retailer: TaiwanRetailer, useAi: boolean): P
     const response: RebuildCurrentProductResponse = {
       type: "DEHYPE_REBUILD_CURRENT_PRODUCT_RESULT",
       productInfo,
-      source: rebuild.appliedFields.length > 0 ? "model" : "structural",
-      appliedFields: rebuild.appliedFields,
+      source: appliedFields.length > 0 ? "model" : "structural",
+      appliedFields,
       suppressedElementCount: rebuild.suppressedElementCount,
-      deemphasizedElementCount: 0,
+      deemphasizedElementCount: rebuild.deemphasizedElementCount,
+      ...(rebuild.rewrittenElementCount > 0 && { rewrittenElementCount: rebuild.rewrittenElementCount }),
       ...(fallbackReason && { fallbackReason }),
     };
     activeRebuild = rebuild;
     activeResponse = response;
+    ebayDescriptionRestoreToken = frameRestoreToken;
     if (rebuild.appliedFields.length > 0) {
       taiwanOriginalCopy = { name: snapshot.product, description: copy.find(({ field }) => field === "description")?.value };
     }
@@ -295,15 +325,30 @@ async function rebuildTaiwanProduct(retailer: TaiwanRetailer, useAi: boolean): P
     return response;
   } catch (error) {
     rebuild?.restore();
+    if (frameRestoreToken) void requestEbayDescription({ action: "restore", token: frameRestoreToken });
     return errorResponse("rebuild", error instanceof Error ? error.message : String(error));
   }
+}
+
+async function readEbayDescriptionCopy(surface: HTMLElement, pageUrl: string): Promise<{ token: string; lines: string[] } | undefined> {
+  const frame = surface.querySelector<HTMLIFrameElement>('iframe#desc_ifr');
+  const itemId = frame && ebayDescriptionItem(frame.src);
+  if (!itemId || itemId !== taiwanSearchProductLink("ebay", pageUrl)?.productId) return undefined;
+  const result = await requestEbayDescription({ action: "scan" });
+  if (isRecord(result) && typeof result.token === "string" && isEbayDescriptionOperation({ action: "restore", token: result.token }) &&
+    isEbayDescriptionLines(result.lines)) return { token: result.token, lines: result.lines };
+  return undefined;
+}
+
+async function requestEbayDescription(operation: EbayDescriptionOperation): Promise<unknown> {
+  return chrome.runtime.sendMessage({ type: EBAY_DESCRIPTION_REQUEST, operation }).catch(() => undefined);
 }
 
 export async function analyzeCurrentProductNeedMatch(
   options: WaitOptions = {},
 ): Promise<boolean> {
   const pageUrl = window.location.href;
-  const retailer = taiwanProductRetailer(pageUrl);
+  const retailer = productPageRetailer(pageUrl);
   if (retailer) return analyzeTaiwanProductNeedMatch(pageUrl, retailer);
   const userNeed = await loadCurrentUserNeed();
   if (!userNeed) return false;
@@ -327,7 +372,7 @@ export async function analyzeCurrentProductNeedMatch(
   return true;
 }
 
-async function analyzeTaiwanProductNeedMatch(pageUrl: string, retailer: TaiwanRetailer): Promise<boolean> {
+async function analyzeTaiwanProductNeedMatch(pageUrl: string, retailer: Retailer): Promise<boolean> {
   const revision = taiwanNeedMatchRevision;
   const need = await loadCurrentUserNeed();
   if (revision !== taiwanNeedMatchRevision || pageUrl !== window.location.href) return false;
@@ -344,9 +389,10 @@ async function analyzeTaiwanProductNeedMatch(pageUrl: string, retailer: TaiwanRe
     return false;
   }
   const name = (taiwanOriginalCopy?.name ?? snapshot.product).slice(0, 300);
-  const description = taiwanOriginalCopy?.description ?? readTaiwanProductCopy(surface, retailer).find(({ field }) => field === "description")?.value;
+  const copy = taiwanOriginalCopy?.description ?? readTaiwanProductCopy(surface, retailer).find(({ field }) => field === "description")?.value;
+  const description = retailer === "ebay" ? [copy, readEbayItemSpecifics(surface)].filter(Boolean).join("\n").slice(0, 600) : copy;
   const variant = snapshot.variant?.slice(0, 160);
-  const facts = { name, price: snapshot.preview?.price, variant, description };
+  const facts = { name, price: snapshot.preview?.price ?? snapshot.currentPrice, variant, description, marketplace: isUsRetailer(retailer) };
   const signature = JSON.stringify({ pageUrl, facts, need });
   if (taiwanNeedMatch?.signature === signature) return false;
   const result = evaluateTaiwanNeedMatch(facts, need);
@@ -403,14 +449,16 @@ export function handleContentMessage(
   if (!isContentScriptRequest(message)) return false;
 
   if (message.type === "DEHYPE_GET_PAGE_STATE") {
-    const localNeutralization = Boolean(taiwanProductRetailer(window.location.href));
+    const retailer = productPageRetailer(window.location.href);
+    const localNeutralization = Boolean(retailer);
     sendResponse({
       type: "DEHYPE_PAGE_STATE_RESULT",
       neutralized: Boolean(activeResponse && activeRebuild?.targetsAreConnected()),
-      priceComparisonActive: !isTaiwanRetailOrigin(window.location.href) && sessionStorage.getItem(SEARCH_STATE_KEY) !== null,
+      priceComparisonActive: !isSupportedRetailOrigin(window.location.href) && sessionStorage.getItem(SEARCH_STATE_KEY) !== null,
       supportedProduct: localNeutralization || productAdapter.isSupportedPage(window.location.href),
       priceComparisonSupported: localNeutralization || Boolean(readTaiwanSearchLocation(window.location.href)) || productAdapter.isSupportedPage(window.location.href),
       ...(localNeutralization && { localNeutralization }),
+      ...(retailer && { retailer }),
     });
     return false;
   }
@@ -423,7 +471,7 @@ export function handleContentMessage(
     void rebuildCurrentProduct(message.useAiForTaiwanRetail).then(sendResponse);
     return true;
   }
-  if (isTaiwanRetailOrigin(window.location.href)) {
+  if (isSupportedRetailOrigin(window.location.href)) {
     if (message.type === "DEHYPE_PRICE_COMPARISON") sendResponse(compareTaiwanPage(window.location.href));
     else sendResponse({ type: "DEHYPE_PRICE_COMPARISON_ERROR", message: "Original product page was kept open." });
     return false;
@@ -451,14 +499,17 @@ function compareTaiwanPage(pageUrl: string): PriceComparisonResult | PriceCompar
       if (!result) throw new Error("這個搜尋頁目前沒有可比對的單一標價。商品載入後可再試一次。");
       return result;
     }
-    const retailer = taiwanProductRetailer(pageUrl);
+    const retailer = productPageRetailer(pageUrl);
     const link = retailer && taiwanSearchProductLink(retailer, pageUrl);
     if (!retailer || !link) throw new Error("請先開啟支援的商品頁。");
-    const productName = taiwanOriginalCopy?.name ?? readPromotionPage(document, pageUrl, false).product;
+    const snapshot = readPromotionPage(document, pageUrl, false);
+    const productName = taiwanOriginalCopy?.name ?? snapshot.product;
     const searchKeyword = taiwanSearchKeyword(productName);
     if (!/[\p{L}\p{N}]/u.test(searchKeyword)) throw new Error("這個商品的名稱無法產生搜尋關鍵字。");
     const fallbackKeyword = taiwanSearchFallbackKeyword(productName, searchKeyword);
+    const currency = snapshot.currentPrice ? parseMarketplacePrice(snapshot.currentPrice)?.currency : undefined;
     return { type: TAIWAN_PRICE_SEARCH_PLAN, retailer, productId: link.productId, productName, searchKeyword,
+      ...(currency && { currency }),
       ...(fallbackKeyword && { fallbackKeyword }) };
   } catch (error) {
     return { type: "DEHYPE_PRICE_COMPARISON_ERROR", message: error instanceof Error ? error.message : String(error) };
@@ -739,7 +790,7 @@ function startNeedMatchAutomation(): void {
   if (!chrome.storage?.local || !chrome.storage.onChanged) return;
 
   window.__dehypeStopNeedMatchAutomation?.();
-  const taiwan = isTaiwanRetailOrigin(window.location.href);
+  const taiwan = isSupportedRetailOrigin(window.location.href);
 
   const storageListener = (
     changes: Record<string, chrome.storage.StorageChange>,
@@ -768,12 +819,12 @@ function startNeedMatchAutomation(): void {
   window.addEventListener("popstate", handlePossibleProductNavigation);
   window.addEventListener("hashchange", handlePossibleProductNavigation);
   const trackRetailChange = (): void => {
-    if (pendingNeedMatchTimer === undefined && taiwanProductRetailer(window.location.href)) scheduleNeedMatchAnalysis();
+    if (pendingNeedMatchTimer === undefined && productPageRetailer(window.location.href)) scheduleNeedMatchAnalysis();
   };
   const observer = new MutationObserver((records) => {
     handlePossibleProductNavigation();
     if (!taiwan || pendingNeedMatchTimer !== undefined) return;
-    const retailer = taiwanProductRetailer(window.location.href);
+    const retailer = productPageRetailer(window.location.href);
     const surface = retailer && findTaiwanNeutralRoot(document, retailer);
     if (!taiwanNeedMatch || !surface || records.some(({ target, addedNodes }) =>
       surface.contains(target) || Array.from(addedNodes).some((node) => node.contains(surface)))) trackRetailChange();
@@ -879,15 +930,18 @@ function errorResponse(
   return { type: "DEHYPE_CONTENT_SCRIPT_ERROR", operation, message };
 }
 
-if (
+const ebayFrameId = window.top !== window ? ebayDescriptionItem(window.location.href) : undefined;
+if (ebayFrameId && typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
+  listenForEbayDescription(ebayFrameId);
+} else if (
   typeof chrome !== "undefined" &&
   chrome.runtime?.onMessage &&
   !window.__dehypeContentScriptInitialized
 ) {
   window.__dehypeContentScriptInitialized = true;
   const url = window.location.href;
-  const taiwan = isTaiwanRetailOrigin(url);
-  const retailer = taiwanProductRetailer(url) ?? readTaiwanSearchLocation(url)?.retailer;
+  const taiwan = isSupportedRetailOrigin(url);
+  const retailer = productPageRetailer(url) ?? readTaiwanSearchLocation(url)?.retailer;
   const recorder = retailer
     ? new DecisionReplayRecorder({ document, adapter: createTaiwanReplayAdapter(retailer) })
     : !taiwan ? new DecisionReplayRecorder({ document, adapter: productAdapter }) : undefined;
@@ -918,7 +972,7 @@ if (
       recorder.stop();
   }
   if (!taiwan) void resumeDomSearch();
-  startNeedMatchAutomation();
+  if (!taiwan || retailer) startNeedMatchAutomation();
 }
 
 declare global {

@@ -38,7 +38,7 @@ async function readSearchTab(
       signal.throwIfAborted();
       if (typeof response === "object" && response !== null && "type" in response &&
         response.type === TAIWAN_PRICE_SEARCH_READ && "products" in response) {
-        lastResult = summarizeTaiwanPriceSearch(plan.retailer, keyword, plan.productName, response.products, plan.productId) ?? null;
+        lastResult = summarizeTaiwanPriceSearch(plan.retailer, keyword, plan.productName, response.products, plan.productId, plan.currency) ?? null;
         const signature = JSON.stringify(lastResult?.products);
         if (lastResult && signature === lastSignature) return lastResult;
         lastSignature = signature;
