@@ -194,7 +194,7 @@ describe("Dehype side panel", () => {
     expect(element('[aria-label="Budget: matched"]').textContent).toContain(first);
     expect(element("#need-match-details").textContent).toContain(price);
     expect(element("#exchange-status").textContent).toContain("央行 2026-11-30 收盤匯率");
-    expect(fetchRate).toHaveBeenCalledWith("https://jiluenjang-web.github.io/dehype2.0-redesign/api/usd-twd.json",
+    expect(fetchRate).toHaveBeenCalledWith("https://dehype-exchange-rates.jiluen-jang.chatgpt.site/api/usd-twd.json",
       expect.objectContaining({ cache: "no-store", credentials: "omit" }));
     expect(fetchRate.mock.calls[0]?.[1]).not.toHaveProperty("headers");
     expect(chrome.permissions.request).not.toHaveBeenCalled();

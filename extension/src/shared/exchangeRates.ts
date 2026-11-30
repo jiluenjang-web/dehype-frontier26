@@ -1,6 +1,6 @@
 import type { ParsedPrice } from "./priceComparison.js";
 
-export const EXCHANGE_RATE_URL = "https://jiluenjang-web.github.io/dehype2.0-redesign/api/usd-twd.json";
+export const EXCHANGE_RATE_URL = "https://dehype-exchange-rates.jiluen-jang.chatgpt.site/api/usd-twd.json";
 
 export type ExchangeCurrency = "USD" | "TWD";
 

@@ -123,11 +123,11 @@ readable product description, Neutralize shows a separately labeled summary
 from its visible item specifics. Restore removes that summary and restores
 rewritten description text.
 
-The website's `Deploy website` GitHub Actions workflow refreshes
-`api/usd-twd.json` after the Taiwan market close on weekdays. In the GitHub
-repository's Pages settings, select **GitHub Actions** as the source and
-run the workflow once for the initial publication. The exchange-rate source
-is the [CBC open-data dataset](https://data.gov.tw/dataset/7232).
+The public exchange-rate endpoint runs `backend/exchange-rate.mjs` as a Worker.
+It serves only the USD/TWD closing rate, the market date, and the time the
+backend fetched the [CBC open-data dataset](https://data.gov.tw/dataset/7232).
+The Worker caches a successful fetch for 15 minutes. The extension fetches the
+endpoint on each use and keeps shopping data on-device.
 The additional content-script paths are product and search routes on the US
 sites and the official eBay item-description frame. Product URLs in replay drop tracking parameters and search tabs run
 only when comparison is requested. No separate retailer API permissions are
