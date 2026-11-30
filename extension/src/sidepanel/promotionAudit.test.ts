@@ -58,6 +58,25 @@ describe("promotion check", () => {
     ]);
   });
 
+  test("reports the live-style product seller threshold alongside the discount", () => {
+    const page = new DOMParser().parseFromString(
+      '<h1>Portable vacuum</h1><div id="mainHeader"><button>Free shipping on orders over CA$20 from this seller</button></div>' +
+      '<div id="rightContent"><div role="button" data-testid="promotion-banner" aria-label="Free shipping on orders over CA$35 from this seller ">' +
+      '<span>Cyber Monday</span><span>Free shipping on orders over CA$35 from this seller</span></div>' +
+      '<span data-testid="discount"><span>36% OFF</span><span>36% OFF</span></span></div>',
+      "text/html",
+    );
+    const snapshot = new TemuProductAdapter().extractPromotionSnapshot(page, productUrl);
+    expect(snapshot.lines).toEqual([
+      { role: "claim", text: "Free shipping on orders over CA$35 from this seller" },
+      { role: "claim", text: "36% OFF" },
+    ]);
+    expect(auditPromotions(snapshot.lines)).toMatchObject([
+      { kind: "shipping", status: "conditional", evidence: ["Free shipping on orders over CA$35 from this seller"] },
+      { kind: "discount", status: "insufficient" },
+    ]);
+  });
+
   test("uses matching SKU-scoped prices, but rejects conflicting copies for the selected SKU", () => {
     const page = new DOMParser().parseFromString(
       '<h1>Travel mug</h1><button data-sku-id="blue" aria-checked="true">Blue</button>' +

@@ -171,6 +171,7 @@ function findFirst(document: Document, selectors: readonly string[]): Element | 
 const OFFER_HIDDEN = '[hidden], [aria-hidden="true"]';
 const VARIANT_SCOPE = '[data-variant-id], [data-sku-id]';
 const ITEM_SHIPPING = /^(?:free shipping (?:for|on) this item|this item ships free|此商品免[運运](?:費|费)?)[.!。]?$/i;
+const SELLER_SHIPPING_BANNER = /\b(Free shipping on orders (?:over|above|of at least) (?:[A-Z]{0,3}[$€£¥])\s*\d+(?:\.\d{1,2})? from this seller)[.!]?$/i;
 
 function promotionText(element: Element): string {
   const text = "innerText" in element && typeof element.innerText === "string"
@@ -185,6 +186,11 @@ function itemShippingWording(element: Element): string | undefined {
   if (ITEM_SHIPPING.test(label)) return label;
   const text = promotionText(element);
   return ITEM_SHIPPING.test(text) ? text : undefined;
+}
+
+function sellerShippingWording(element: Element): string | undefined {
+  const label = (element.getAttribute("aria-label") ?? "").replace(/\s+/g, " ").trim();
+  return (SELLER_SHIPPING_BANNER.exec(label) ?? SELLER_SHIPPING_BANNER.exec(promotionText(element)))?.[1];
 }
 
 function variantPricePair(document: Document, selected: Element | undefined): AuditSnapshot["prices"] {
@@ -383,6 +389,17 @@ export class TemuProductAdapter implements ProductAdapter {
     ]);
     const lines: AuditLine[] = [];
     const seen = new Set<string>();
+    // The product banner can have an accessible name but no promotion test ID.
+    const offerControls = document.querySelectorAll('#rightContent :is(button, [role="button"], [aria-label])');
+    for (const control of offerControls) {
+      if (control.closest(`${OFFER_HIDDEN}, form`) || (document.defaultView && !control.getClientRects().length)) continue;
+      const quote = sellerShippingWording(control);
+      if (quote && !seen.has(quote)) {
+        seen.add(quote);
+        lines.push({ role: "claim", text: quote });
+      }
+      if (lines.length >= 3) break;
+    }
     const selectors = {
       detail: '[data-testid*="coupon-terms" i], [data-testid*="promotion-terms" i], [data-testid*="discount-terms" i], [data-testid*="shipping" i], [data-testid*="delivery" i]',
       claim: `${SELECTORS.discount.join(",")}, [data-testid*="coupon" i], [data-testid*="promo" i], [data-testid*="free-shipping" i], #mainStickyBenefitBar, [data-dehype-promotion-container]`,
@@ -395,7 +412,8 @@ export class TemuProductAdapter implements ProductAdapter {
           element.querySelector("input, textarea, select, form") ||
           (role === "claim" && (element.matches(selectors.detail) && !element.matches('[data-testid*="free-shipping" i]') ||
             element.querySelector(selectors.detail)))) continue;
-        const raw = itemShippingWording(element) ?? promotionText(element);
+        const raw = (element.closest("#rightContent") ? sellerShippingWording(element) : undefined) ??
+          itemShippingWording(element) ?? promotionText(element);
         if (!raw || raw.length > 220 || seen.has(raw)) continue;
         seen.add(raw);
         lines.push({ role, text: cleanAuditText(raw) });
