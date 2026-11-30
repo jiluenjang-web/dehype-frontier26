@@ -28,12 +28,16 @@
         "https://*.temu.com/*",
         "https://shopee.tw/product/*",
         "https://shopee.tw/*-i.*",
+        "https://shopee.tw/search*",
         "https://www.shopee.tw/product/*",
         "https://www.shopee.tw/*-i.*",
+        "https://www.shopee.tw/search*",
         "https://www.momoshop.com.tw/goods/GoodsDetail.jsp*",
         "https://www.momoshop.com.tw/product/*",
+        "https://www.momoshop.com.tw/search/*",
         "https://m.momoshop.com.tw/goods.momo*",
-        "https://24h.pchome.com.tw/prod/*"
+        "https://24h.pchome.com.tw/prod/*",
+        "https://24h.pchome.com.tw/search/*"
       ],
       "js": ["src/content/index.ts"]
     }

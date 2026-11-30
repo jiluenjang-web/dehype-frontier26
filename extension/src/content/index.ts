@@ -6,6 +6,8 @@ import { AI_SETTINGS_KEY } from "../shared/aiSettings";
 import { validateNeedMatchResult } from "../shared/needMatch";
 import { applyTaiwanNeedMatchModel, evaluateTaiwanNeedMatch, TAIWAN_NEED_MATCH_AI, TAIWAN_NEED_MATCH_GET, TAIWAN_NEED_MATCH_UPDATED, type TaiwanNeedMatchView } from "../shared/taiwanNeedMatch";
 import { TemuSearchAdapter } from "../adapters/temuSearchAdapter";
+import { readTaiwanSearchProducts } from "../adapters/taiwanSearchAdapter";
+import { isTaiwanPriceSearchReadRequest, readTaiwanSearchLocation, summarizeTaiwanPriceSearch, taiwanSearchKeyword, taiwanSearchProductLink, TAIWAN_PRICE_SEARCH_PLAN, TAIWAN_PRICE_SEARCH_READ, type TaiwanPriceSearchPlan, type TaiwanPriceSearchReadResponse } from "../shared/taiwanPriceSearch";
 import {
   applyInlineRebuild,
   type InlineRebuildHandle,
@@ -68,6 +70,8 @@ type ContentResponse =
   | GetPageStateResponse
   | ContentScriptErrorResponse
   | PriceComparisonResult
+  | TaiwanPriceSearchPlan
+  | TaiwanPriceSearchReadResponse
   | PriceComparisonErrorResponse;
 
 let activeRebuild: InlineRebuildHandle | undefined;
@@ -375,6 +379,12 @@ export function handleContentMessage(
   sendResponse: (response: ContentResponse) => void,
 ): boolean {
   if (activeRebuildUrl !== undefined && activeRebuildUrl !== window.location.href) restoreCurrentProduct();
+  if (isTaiwanPriceSearchReadRequest(message)) {
+    const location = readTaiwanSearchLocation(window.location.href);
+    if (location?.retailer !== message.retailer || location.keyword !== message.keyword) return false;
+    sendResponse({ type: TAIWAN_PRICE_SEARCH_READ, products: readTaiwanSearchProducts(document, location.retailer) });
+    return false;
+  }
   if (typeof message === "object" && message !== null && "type" in message && message.type === TAIWAN_NEED_MATCH_GET) {
     sendResponse({ type: TAIWAN_NEED_MATCH_GET, view: taiwanNeedMatch?.pageUrl === window.location.href ? taiwanNeedMatch.view : null });
     return false;
@@ -397,6 +407,7 @@ export function handleContentMessage(
       neutralized: Boolean(activeResponse && activeRebuild?.targetsAreConnected()),
       priceComparisonActive: !isTaiwanRetailOrigin(window.location.href) && sessionStorage.getItem(SEARCH_STATE_KEY) !== null,
       supportedProduct: localNeutralization || productAdapter.isSupportedPage(window.location.href),
+      priceComparisonSupported: localNeutralization || Boolean(readTaiwanSearchLocation(window.location.href)) || productAdapter.isSupportedPage(window.location.href),
       ...(localNeutralization && { localNeutralization }),
     });
     return false;
@@ -411,7 +422,8 @@ export function handleContentMessage(
     return true;
   }
   if (isTaiwanRetailOrigin(window.location.href)) {
-    sendResponse({ type: "DEHYPE_PRICE_COMPARISON_ERROR", message: "Price comparison is available on Temu product pages." });
+    if (message.type === "DEHYPE_PRICE_COMPARISON") sendResponse(compareTaiwanPage(window.location.href));
+    else sendResponse({ type: "DEHYPE_PRICE_COMPARISON_ERROR", message: "Original product page was kept open." });
     return false;
   }
   if (message.type === "DEHYPE_RETURN_FROM_SEARCH") {
@@ -426,6 +438,27 @@ export function handleContentMessage(
   }
 
   return false;
+}
+
+function compareTaiwanPage(pageUrl: string): PriceComparisonResult | PriceComparisonErrorResponse | TaiwanPriceSearchPlan {
+  try {
+    const search = readTaiwanSearchLocation(pageUrl);
+    if (search) {
+      const products = readTaiwanSearchProducts(document, search.retailer);
+      const result = summarizeTaiwanPriceSearch(search.retailer, search.keyword, search.keyword, products);
+      if (!result) throw new Error("這個搜尋頁目前沒有可比對的單一標價。商品載入後可再試一次。");
+      return result;
+    }
+    const retailer = taiwanProductRetailer(pageUrl);
+    const link = retailer && taiwanSearchProductLink(retailer, pageUrl);
+    if (!retailer || !link) throw new Error("請先開啟支援的商品頁。");
+    const productName = taiwanOriginalCopy?.name ?? readPromotionPage(document, pageUrl, false).product;
+    const searchKeyword = taiwanSearchKeyword(productName);
+    if (!/[\p{L}\p{N}]/u.test(searchKeyword)) throw new Error("這個商品的名稱無法產生搜尋關鍵字。");
+    return { type: TAIWAN_PRICE_SEARCH_PLAN, retailer, productId: link.productId, productName, searchKeyword };
+  } catch (error) {
+    return { type: "DEHYPE_PRICE_COMPARISON_ERROR", message: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 export async function searchTemu(keyword: string): Promise<unknown> {

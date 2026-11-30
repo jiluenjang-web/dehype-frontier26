@@ -50,6 +50,14 @@ export function parsePrice(priceStr: unknown): ParsedPrice | undefined {
   return { priceStr: priceStr.trim(), price, currency };
 }
 
+export function parseTwdPrice(priceStr: string, allowBare = false): ParsedPrice | undefined {
+  const text = priceStr.normalize("NFKC").trim();
+  const match = /^(NT\s*\$|\$)?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*(元)?$/i.exec(text);
+  if (!match?.[2] || (!match[1] && !match[3] && !allowBare)) return undefined;
+  const price = Number(match[2].replaceAll(",", ""));
+  return Number.isFinite(price) ? { price, priceStr: text, currency: "TWD" } : undefined;
+}
+
 export function selectRandomProducts<T>(
   products: readonly T[],
   maxResults = MAX_RESULTS,

@@ -1,3 +1,5 @@
+import type { TaiwanRetailer } from "./structuredOffers";
+
 /** One extracted product field and the DOM node it came from. */
 export interface ProductElement {
   /** A local identifier used only to map a value back to its source node. */
@@ -91,6 +93,7 @@ export interface GetPageStateResponse {
   neutralized: boolean;
   priceComparisonActive: boolean;
   supportedProduct: boolean;
+  priceComparisonSupported?: boolean;
   localNeutralization?: boolean;
 }
 
@@ -111,6 +114,7 @@ export interface GenerateSearchKeywordResponse {
 export interface PriceComparisonResult {
   type: "DEHYPE_PRICE_COMPARISON_RESULT";
   source: "api" | "dom";
+  retailer?: TaiwanRetailer;
   productName: string;
   searchKeyword: string;
   products: Array<{

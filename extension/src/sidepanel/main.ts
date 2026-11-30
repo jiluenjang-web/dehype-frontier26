@@ -20,6 +20,9 @@ import {
   type NeedMatchStatus,
 } from "../shared/needMatch.js";
 import { TAIWAN_NEED_MATCH_GET, TAIWAN_NEED_MATCH_UPDATED, type TaiwanNeedMatchView } from "../shared/taiwanNeedMatch.js";
+import { isTaiwanPriceSearchPlan, readTaiwanSearchLocation, taiwanSearchProductLink, taiwanSearchUrl } from "../shared/taiwanPriceSearch.js";
+import { isTaiwanRetailer, taiwanRetailers } from "../shared/structuredOffers.js";
+import { compareTaiwanPrices } from "./taiwanPriceComparison.js";
 import {
   createPriceBins,
   isBinInBudget,
@@ -77,6 +80,8 @@ const taiwanNeedBudgetNote = requiredElement<HTMLElement>("#taiwan-need-budget-n
 const priceStatus = requiredElement<HTMLElement>("#price-status");
 const priceChart = requiredElement<HTMLElement>("#price-chart");
 const priceBudgetLabel = requiredElement<HTMLElement>("#price-budget-label");
+const officialSearchLink = requiredElement<HTMLAnchorElement>("#price-official-search");
+const comparedListings = requiredElement<HTMLUListElement>("#price-listings");
 const neutralizeCard = requiredElement<HTMLElement>("#neutralize-card");
 const neutralizeButton = requiredElement<HTMLButtonElement>("#neutralize-button");
 const neutralizeState = requiredElement<HTMLElement>("#neutralize-state");
@@ -101,6 +106,9 @@ let needMatchViewRevision = 0;
 let activeTaiwanTabId: number | undefined;
 let pageStateRevision = 0;
 let priceComparisonRevision = 0;
+let priceComparisonTabId: number | undefined;
+let priceSearchAbort: AbortController | undefined;
+let priceComparisonSupported = false;
 let currentView: ViewName = "home";
 let isNeutralized = false;
 let localNeutralization = false;
@@ -182,9 +190,9 @@ if (globalThis.chrome?.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((message: unknown, sender) => {
     if (typeof message === "object" && message !== null && "type" in message && message.type === TAIWAN_NEED_MATCH_UPDATED) {
       if (activeTaiwanTabId !== undefined && sender.tab?.id === activeTaiwanTabId && !isEditing) void initializeNeedMatchAnalysis();
-    } else if (isPriceComparisonResult(message) && currentView === "prices") {
+    } else if (isPriceComparisonResult(message) && currentView === "prices" && (!sender?.tab || sender.tab.id === priceComparisonTabId)) {
       renderPriceComparison(message);
-    } else if (isPriceComparisonError(message) && currentView === "prices") {
+    } else if (isPriceComparisonError(message) && currentView === "prices" && (!sender?.tab || sender.tab.id === priceComparisonTabId)) {
       priceStatus.textContent = message.message;
     }
   });
@@ -205,7 +213,11 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 });
 
-chrome.tabs.onActivated?.addListener(() => void initializePageState());
+chrome.tabs.onActivated?.addListener(({ tabId }) => {
+  if (currentView === "prices" && priceComparisonTabId !== undefined && tabId !== priceComparisonTabId) showView("home");
+  void initializePageState();
+});
+window.addEventListener("pagehide", () => priceSearchAbort?.abort());
 chrome.tabs.onUpdated?.addListener((_tabId, changeInfo, tab) => {
   if (tab.active && (changeInfo.status === "complete" || changeInfo.url)) {
     void initializePageState();
@@ -276,6 +288,7 @@ async function initializePageState(): Promise<void> {
   const revision = ++pageStateRevision;
   let taiwanTabId: number | undefined;
   localNeutralization = false;
+  priceComparisonSupported = false;
   setProductAvailability("checking");
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -286,6 +299,7 @@ async function initializePageState(): Promise<void> {
     }
     const tabUrl = typeof tab.url === "string" ? tab.url : "";
     localNeutralization = Boolean(taiwanProductRetailer(tabUrl));
+    priceComparisonSupported = localNeutralization || isSupportedTemuProductUrl(tabUrl) || Boolean(readTaiwanSearchLocation(tabUrl));
     if (localNeutralization) taiwanTabId = tab.id;
     try {
       const response: unknown = await chrome.tabs.sendMessage(tab.id, {
@@ -294,6 +308,7 @@ async function initializePageState(): Promise<void> {
       if (revision !== pageStateRevision) return;
       if (isPageStateResponse(response)) {
         localNeutralization = response.localNeutralization === true || localNeutralization;
+        priceComparisonSupported = response.priceComparisonSupported ?? (response.supportedProduct || response.priceComparisonActive);
         if (localNeutralization) taiwanTabId = tab.id;
         if (!response.supportedProduct) setProductAvailability("unsupported");
         else {
@@ -330,8 +345,8 @@ function setProductAvailability(
   neutralizeButton.hidden = availability !== "supported";
   neutralizeAiOption.hidden = true;
   neutralizeAi.checked = false;
-  comparePricesButton.disabled = localNeutralization;
-  comparePricesButton.title = localNeutralization ? "Price comparison is available on Temu product pages." : "";
+  comparePricesButton.disabled = !priceComparisonSupported;
+  comparePricesButton.title = priceComparisonSupported ? "" : "Open a supported product or retailer search page.";
   if (availability === "checking") {
     neutralizeState.textContent = "Checking";
     neutralizeHeading.textContent = "Checking the current page";
@@ -611,7 +626,7 @@ function setBusy(busy: boolean): void {
   saveButton.disabled = busy || !isEditing;
   editButton.disabled = busy || isEditing || !hasSavedValue;
   resetButton.disabled = busy;
-  comparePricesButton.disabled = busy || localNeutralization;
+  comparePricesButton.disabled = busy || !priceComparisonSupported;
   refreshPricesButton.disabled = busy;
   neutralizeButton.disabled = busy;
   neutralizeAi.disabled = busy;
@@ -620,13 +635,28 @@ function setBusy(busy: boolean): void {
 
 async function requestPriceComparison(): Promise<void> {
   const revision = ++priceComparisonRevision;
+  priceSearchAbort?.abort();
+  const controller = new AbortController();
+  priceSearchAbort = controller;
+  clearPriceComparisonView();
   setBusy(true);
   showView("prices");
   priceStatus.textContent = "Comparing prices...";
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (typeof tab?.id !== "number") throw new Error("Open a Temu product page first.");
-    const response = await chrome.tabs.sendMessage(tab.id, { type: "DEHYPE_PRICE_COMPARISON" });
+    if (typeof tab?.id !== "number") throw new Error("Open a supported product page first.");
+    if (controller.signal.aborted) return;
+    priceComparisonTabId = tab.id;
+    let response: unknown = await chrome.tabs.sendMessage(tab.id, { type: "DEHYPE_PRICE_COMPARISON" });
+    if (controller.signal.aborted) return;
+    if (isTaiwanPriceSearchPlan(response)) {
+      const plan = response;
+      officialSearchLink.href = taiwanSearchUrl(plan.retailer, plan.searchKeyword);
+      officialSearchLink.hidden = false;
+      priceStatus.textContent = `正在搜尋 ${taiwanRetailers[plan.retailer]}「${plan.searchKeyword}」…`;
+      response = await compareTaiwanPrices(chrome.tabs, plan, controller.signal);
+      if (!response) throw new Error("尚未讀到可比較的標價。你可以開啟官方搜尋頁，查看是否需要驗證或調整關鍵字，再執行比價。");
+    }
     if (revision !== priceComparisonRevision || currentView !== "prices") return;
     if (isPriceComparisonResult(response)) renderPriceComparison(response);
     else if (isPriceComparisonError(response)) priceStatus.textContent = response.message;
@@ -636,17 +666,22 @@ async function requestPriceComparison(): Promise<void> {
       priceStatus.textContent = errorMessage(error);
     }
   } finally {
-    setBusy(false);
+    if (priceSearchAbort === controller) {
+      priceSearchAbort = undefined;
+      setBusy(false);
+    }
   }
 }
 
 async function exitPriceComparison(): Promise<void> {
   priceComparisonRevision += 1;
+  priceSearchAbort?.abort();
+  const tabId = priceComparisonTabId;
+  priceComparisonTabId = undefined;
   clearPriceComparisonView();
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (typeof tab?.id === "number") {
-      await chrome.tabs.sendMessage(tab.id, { type: "DEHYPE_RETURN_FROM_SEARCH" });
+    if (typeof tabId === "number") {
+      await chrome.tabs.sendMessage(tabId, { type: "DEHYPE_RETURN_FROM_SEARCH" });
     }
   } catch {
     // There may be no active comparison or the tab may be navigating back.
@@ -659,6 +694,10 @@ function clearPriceComparisonView(): void {
   priceStatus.textContent = "";
   priceBudgetLabel.textContent = "";
   priceChart.replaceChildren();
+  officialSearchLink.hidden = true;
+  officialSearchLink.removeAttribute("href");
+  comparedListings.hidden = true;
+  comparedListings.replaceChildren();
   requiredElement<HTMLElement>("#price-min").textContent = "—";
   requiredElement<HTMLElement>("#price-median").textContent = "—";
   requiredElement<HTMLElement>("#price-max").textContent = "—";
@@ -666,7 +705,29 @@ function clearPriceComparisonView(): void {
 
 function renderPriceComparison(data: PriceComparisonResult): void {
   showView("prices");
-  priceStatus.textContent = "";
+  priceStatus.textContent = data.retailer
+    ? `${taiwanRetailers[data.retailer]}站內關鍵字「${data.searchKeyword}」有 ${data.products.length} 筆可比標價。金額未另扣優惠券或加入運費。`
+    : "";
+  if (data.retailer) {
+    const retailer = data.retailer;
+    officialSearchLink.href = taiwanSearchUrl(retailer, data.searchKeyword);
+    officialSearchLink.hidden = false;
+    comparedListings.replaceChildren(...data.products.slice(0, 10).flatMap((product) => {
+      const target = product.productUrl && taiwanSearchProductLink(retailer, product.productUrl);
+      if (!target) return [];
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = target.productUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = product.name;
+      const price = document.createElement("strong");
+      price.textContent = formatPrice(product.price, product.currency);
+      item.append(link, price);
+      return [item];
+    }));
+    comparedListings.hidden = comparedListings.childElementCount === 0;
+  }
   requiredElement<HTMLElement>("#price-min").textContent = formatPrice(data.min, data.products[0]?.currency);
   requiredElement<HTMLElement>("#price-median").textContent = formatPrice(data.median, data.products[0]?.currency);
   requiredElement<HTMLElement>("#price-max").textContent = formatPrice(data.max, data.products[0]?.currency);
@@ -721,11 +782,14 @@ function parseBudgetValue(value: string): number | null {
 }
 
 function formatPrice(value: number, currency = ""): string {
+  if (currency === "TWD") return `NT$${value.toLocaleString("zh-TW", { maximumFractionDigits: 2 })}`;
   return `${value.toFixed(2)} ${currency}`.trim();
 }
 
 function isPriceComparisonResult(value: unknown): value is PriceComparisonResult {
-  return isRecord(value) && value.type === "DEHYPE_PRICE_COMPARISON_RESULT" && (value.source === "api" || value.source === "dom") && Array.isArray(value.products) && typeof value.productName === "string" && typeof value.searchKeyword === "string" && typeof value.min === "number" && typeof value.max === "number" && typeof value.median === "number";
+  return isRecord(value) && value.type === "DEHYPE_PRICE_COMPARISON_RESULT" && (value.source === "api" || value.source === "dom") &&
+    (value.retailer === undefined || isTaiwanRetailer(value.retailer)) && Array.isArray(value.products) && typeof value.productName === "string" &&
+    typeof value.searchKeyword === "string" && typeof value.min === "number" && typeof value.max === "number" && typeof value.median === "number";
 }
 
 function isPriceComparisonError(value: unknown): value is { type: string; message: string } {
@@ -737,6 +801,7 @@ function isPageStateResponse(value: unknown): value is GetPageStateResponse {
     value.type === "DEHYPE_PAGE_STATE_RESULT" &&
     typeof value.neutralized === "boolean" &&
     typeof value.priceComparisonActive === "boolean" &&
+    (value.priceComparisonSupported === undefined || typeof value.priceComparisonSupported === "boolean") &&
     typeof value.supportedProduct === "boolean" &&
     (value.localNeutralization === undefined || typeof value.localNeutralization === "boolean");
 }

@@ -90,7 +90,9 @@
 
       <section id="prices-view" class="view" data-view="prices" hidden>
         <header class="page-header"><button id="return-to-needs" class="back-button" type="button" data-view-target="home">← Back</button><p class="eyebrow"><span>02</span> / Price Comparing</p><h1>See the market.<br><em>Not the markdown.</em></h1><p id="price-status" class="intro price-status" role="status" aria-live="polite">Comparing prices...</p></header>
+        <a id="price-official-search" class="price-official-search" target="_blank" rel="noopener noreferrer" hidden>開啟官方搜尋頁 ↗</a>
         <section id="price-comparison-section" class="content-panel price-comparison-section"><div class="price-chart-heading"><span>Price distribution</span><span id="price-budget-label"></span></div><div class="price-chart-frame"><div class="price-axis-y">Products</div><div id="price-chart" class="price-chart" aria-label="Price distribution histogram"></div><div class="price-axis-x">Price range</div></div><div class="price-summary-heading">Price statistics</div><div class="price-summary-grid"><div><span>Minimum</span><strong id="price-min">—</strong></div><div><span>Median</span><strong id="price-median">—</strong></div><div><span>Maximum</span><strong id="price-max">—</strong></div></div><button id="refresh-prices-button" class="secondary-button full-button" type="button">Compare again</button></section>
+        <ul id="price-listings" class="content-panel price-listings" aria-label="比價商品範例" hidden></ul>
       </section>
 
       <section id="settings-view" class="view" data-view="settings" hidden>

@@ -24,6 +24,8 @@ describe("Dehype side panel", () => {
   const tabsSendMessage = vi.fn(async (_tabId: number, message: { type?: string }): Promise<unknown> =>
     message.type === "DEHYPE_GET_PAGE_STATE" ? pageState : undefined,
   );
+  const tabsCreate = vi.fn(async () => ({ id: 84 }));
+  const tabsRemove = vi.fn(async () => undefined);
   const storage = {
     get: vi.fn(async () => storedValues),
     set: vi.fn(async (values: Record<string, unknown>) => Object.assign(storedValues, values)),
@@ -33,6 +35,8 @@ describe("Dehype side panel", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.clearAllMocks();
+    tabsSendMessage.mockReset().mockImplementation(async (_tabId, message) =>
+      message.type === "DEHYPE_GET_PAGE_STATE" ? pageState : undefined);
     for (const key of Object.keys(storedValues)) delete storedValues[key];
     pageState = {
       type: "DEHYPE_PAGE_STATE_RESULT",
@@ -57,6 +61,8 @@ describe("Dehype side panel", () => {
           url: "https://www.temu.com/product-g-123.html",
         }]),
         sendMessage: tabsSendMessage,
+        create: tabsCreate,
+        remove: tabsRemove,
       },
       scripting: { executeScript: vi.fn() },
       permissions: { request: vi.fn(async () => true), remove: vi.fn(async () => true) },
@@ -90,7 +96,7 @@ describe("Dehype side panel", () => {
     pageState.localNeutralization = true;
     await import("./main.js");
     await vi.waitFor(() => expect(button("#neutralize-button").hidden).toBe(false));
-    expect(button("#compare-prices-button").disabled).toBe(true);
+    expect(button("#compare-prices-button").disabled).toBe(false);
     expect(input("#neutralize-ai").checked).toBe(false);
     tabsSendMessage.mockResolvedValueOnce({
       type: "DEHYPE_REBUILD_CURRENT_PRODUCT_RESULT",
@@ -104,7 +110,7 @@ describe("Dehype side panel", () => {
     tabsSendMessage.mockResolvedValueOnce({ type: "DEHYPE_RESTORE_CURRENT_PRODUCT_RESULT" });
     button("#neutralize-button").click();
     await vi.waitFor(() => expect(button("#neutralize-button").textContent).toBe("Neutralize this page"));
-    expect(button("#compare-prices-button").disabled).toBe(true);
+    expect(button("#compare-prices-button").disabled).toBe(false);
   });
 
   it("sends a one-time AI opt-in for the retailer's current product", async () => {
@@ -214,6 +220,7 @@ describe("Dehype side panel", () => {
     await vi.waitFor(() => expect(element("#status").textContent).toBe("Dehype is ready."));
     button("#compare-prices-button").click();
     expect(element("#prices-view").hidden).toBe(false);
+    await vi.waitFor(() => expect(tabsSendMessage).toHaveBeenCalledWith(42, { type: "DEHYPE_PRICE_COMPARISON" }));
     messageListener({
       type: "DEHYPE_PRICE_COMPARISON_RESULT",
       source: "dom",
@@ -243,6 +250,31 @@ describe("Dehype side panel", () => {
     await vi.waitFor(() => expect(tabsSendMessage).toHaveBeenCalledWith(42, {
       type: "DEHYPE_RETURN_FROM_SEARCH",
     }));
+  });
+
+  it("compares Taiwan prices in a temporary background tab while retaining the product tab", async () => {
+    pageState.localNeutralization = true;
+    await import("./main.js");
+    await vi.waitFor(() => expect(element("#status").textContent).toBe("Dehype is ready."));
+    const cards = { type: "DEHYPE_TAIWAN_PRICE_SEARCH_READ", products: [
+      { name: "目前商品", priceStr: "$500", productUrl: "https://24h.pchome.com.tw/prod/AA-BB01" },
+      { name: "第一款保溫杯", priceStr: "$250", productUrl: "https://24h.pchome.com.tw/prod/AA-BB02" },
+      { name: "第二款保溫杯", priceStr: "$550", productUrl: "https://24h.pchome.com.tw/prod/AA-BB03" },
+    ] };
+    tabsSendMessage.mockImplementation(async (id, message) => {
+      if (id === 84 && message.type === "DEHYPE_TAIWAN_PRICE_SEARCH_READ") return cards;
+      if (id === 42 && message.type === "DEHYPE_PRICE_COMPARISON") {
+        return { type: "DEHYPE_TAIWAN_PRICE_SEARCH_PLAN", retailer: "pchome", searchKeyword: "保溫杯",
+          productId: "AA-BB01", productName: "目前商品" };
+      }
+      return message.type === "DEHYPE_GET_PAGE_STATE" ? pageState : undefined;
+    });
+    button("#compare-prices-button").click();
+    await vi.waitFor(() => expect(element("#price-median").textContent).toBe("NT$400"));
+    expect(tabsCreate).toHaveBeenCalledWith({ active: false, url: "https://24h.pchome.com.tw/search/%E4%BF%9D%E6%BA%AB%E6%9D%AF" });
+    expect(tabsRemove.mock.calls).toEqual([[84]]);
+    expect(element("#price-listings").textContent).toContain("第二款保溫杯");
+    expect(element("#price-listings").textContent).not.toContain("目前商品");
   });
 });
 

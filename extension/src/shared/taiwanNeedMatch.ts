@@ -1,5 +1,6 @@
 import type { NeedMatchAssessment, NeedMatchItem, NeedMatchResult } from "./needMatch";
 import type { UserNeed } from "./userNeed";
+import { parseTwdPrice } from "./priceComparison";
 
 export const TAIWAN_NEED_MATCH_GET = "DEHYPE_TAIWAN_NEED_MATCH_GET";
 export const TAIWAN_NEED_MATCH_UPDATED = "DEHYPE_TAIWAN_NEED_MATCH_UPDATED";
@@ -18,8 +19,7 @@ export interface TaiwanNeedMatchView {
 }
 
 export function evaluateTaiwanNeedMatch(facts: TaiwanNeedMatchFacts, need: UserNeed): NeedMatchResult {
-  const price = facts.price?.match(/^(?:(?:NT\s*)?\$\s*)?(\d+(?:,\d{3})*(?:\.\d{1,2})?)(?:\s*元)?$/i);
-  const amount = price?.[1] ? Number(price[1].replaceAll(",", "")) : undefined;
+  const amount = facts.price ? parseTwdPrice(facts.price, true)?.price : undefined;
   let budget: NeedMatchAssessment | null = null;
   if (need.minBudget !== null || need.maxBudget !== null) {
     if (amount === undefined || !Number.isFinite(amount)) {

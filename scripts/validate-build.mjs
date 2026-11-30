@@ -13,14 +13,16 @@ const builtManifest = JSON.parse(
 const requiredPermissions = ["activeTab", "scripting", "storage", "sidePanel"];
 const temuHosts = ["https://temu.com/*", "https://*.temu.com/*"];
 const shopeeProductMatches = ["shopee.tw", "www.shopee.tw"].flatMap((host) =>
-  [`https://${host}/product/*`, `https://${host}/*-i.*`],
+  [`https://${host}/product/*`, `https://${host}/*-i.*`, `https://${host}/search*`],
 );
 const supportedContentMatches = [
   ...temuHosts, ...shopeeProductMatches,
   "https://www.momoshop.com.tw/goods/GoodsDetail.jsp*",
   "https://www.momoshop.com.tw/product/*",
+  "https://www.momoshop.com.tw/search/*",
   "https://m.momoshop.com.tw/goods.momo*",
   "https://24h.pchome.com.tw/prod/*",
+  "https://24h.pchome.com.tw/search/*",
 ];
 const providerHosts = [
   "https://api.openai.com/*",
@@ -66,7 +68,7 @@ for (const manifest of [sourceManifest, builtManifest]) {
     supportedContentMatches.some((match) => !matches.includes(match)) ||
     matches.some((match) => !supportedContentMatches.includes(match))
   ) {
-    throw new Error("Content scripts must match supported retailer product paths and Temu origins only.");
+    throw new Error("Content scripts must match supported retailer product and search paths and Temu origins only.");
   }
 }
 

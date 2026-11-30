@@ -73,7 +73,19 @@ criteria and leaves missing or ambiguous details as unknown. In **AI settings**
 you can opt in to automatic AI matching on the Taiwan sites for criteria that
 need interpretation. It sends the product title, selected option, available
 short description, and saved text criteria to your provider. Budget matching
-stays on-device. Price comparison and Decision Replay still run on Temu.
+stays on-device.
+
+**Price Comparing** works on all four retailers. On Shopee, momo and PChome
+24h, it opens a temporary background tab on the retailer's public search path
+and sends only a keyword derived from the product name to that retailer. The
+original product page stays open. The added search-page content script reads
+only rendered product names, listing links and single displayed prices when
+comparison is requested. It returns up to 50 distinct listings, excludes the
+original listing from a product-page comparison, and displays the price
+distribution in TWD. Prices exclude separately applied coupons and shipping.
+If the retailer blocks the background tab or the keyword is too specific,
+open the official search from the panel and use **Price Comparing** again
+from the retailer's search results. Decision Replay still runs on Temu.
 
 ### Run the demo
 
