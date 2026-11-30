@@ -8,8 +8,16 @@ import {
 import {
   analyzeNeedMatchWithSavedSettings,
   generateKeywordWithSavedSettings,
+  matchesReplayProductPage,
   neutralizeWithSavedSettings,
 } from "./background.ts";
+
+it("accepts an Amazon replay snapshot for the ASIN Chrome reports after switching variants", () => {
+  const sender = { url: "https://www.amazon.com/dp/B0DPXYBWPD", tab: { url: "https://www.amazon.com/dp/B0D523L7YN?th=1" } };
+  expect(matchesReplayProductPage(sender, "amazon", "B0D523L7YN")).toBe(true);
+  expect(matchesReplayProductPage(sender, "amazon", "B0DPXYBWPE")).toBe(false);
+  expect(matchesReplayProductPage({ ...sender, url: "https://www.ebay.com/itm/366731036386" }, "amazon", "B0D523L7YN")).toBe(false);
+});
 
 const productValues = {
   name: "HOT SALE Wireless Earbuds!",

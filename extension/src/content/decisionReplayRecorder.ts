@@ -31,9 +31,12 @@ interface ActiveView {
   snapshot: ReturnType<typeof productSnapshotFromInfo>;
   startedAt: number;
   event: DecisionEvent;
+  variantEvent?: DecisionEvent;
 }
 
 const replayElementIds = new WeakMap<Element, string>();
+const AMAZON_VARIANT_SETTLE_MS = 900;
+const AMAZON_VARIANT_INTERACTION_MS = 4500;
 
 export class DecisionReplayRecorder {
   private readonly document: Document;
@@ -45,8 +48,12 @@ export class DecisionReplayRecorder {
   private readonly onNavigationBound: () => void;
   private readonly onPageHideBound: () => void;
   private readonly onVisibilityBound: () => void;
+  private readonly navigation: EventTarget | undefined;
   private observer: MutationObserver | undefined;
   private refreshTimer: number | undefined;
+  private amazonVariantTimer: number | undefined;
+  private amazonVariantCandidate: { productId: string; variant: string | undefined; ready: boolean } | undefined;
+  private amazonVariantInteractionUntil = 0;
   private activeView: ActiveView | undefined;
   private currentUrl = "";
   private stopped = false;
@@ -70,6 +77,7 @@ export class DecisionReplayRecorder {
     this.onNavigationBound = () => this.scheduleRefresh();
     this.onPageHideBound = () => this.adapter.isLinkSourcePage ? this.finishActiveView(this.now()) : this.stop();
     this.onVisibilityBound = () => this.refresh();
+    this.navigation = (window as Window & { navigation?: EventTarget }).navigation;
   }
 
   public start(): void {
@@ -79,6 +87,7 @@ export class DecisionReplayRecorder {
     this.document.addEventListener("change", this.onChangeBound, true);
     window.addEventListener("popstate", this.onNavigationBound);
     window.addEventListener("hashchange", this.onNavigationBound);
+    this.navigation?.addEventListener("currententrychange", this.onNavigationBound);
     window.addEventListener("pagehide", this.onPageHideBound);
     if (this.adapter.isLinkSourcePage) {
       this.document.addEventListener("visibilitychange", this.onVisibilityBound);
@@ -101,7 +110,7 @@ export class DecisionReplayRecorder {
       childList: true,
       subtree: true,
       characterData: true,
-      ...(this.adapter.isLinkSourcePage && { attributes: true, attributeFilter: ["aria-checked", "aria-pressed", "aria-selected", "class", "data-dehype-suppressed"] }),
+      ...(this.adapter.isLinkSourcePage && { attributes: true, attributeFilter: ["aria-checked", "aria-pressed", "aria-selected", "class", "data-dehype-suppressed", "hidden", "aria-hidden"] }),
     });
     this.refresh();
   }
@@ -111,10 +120,12 @@ export class DecisionReplayRecorder {
     this.stopped = true;
     this.observer?.disconnect();
     if (this.refreshTimer !== undefined) window.clearTimeout(this.refreshTimer);
+    this.clearAmazonVariantCandidate();
     this.document.removeEventListener("click", this.onClickBound, true);
     this.document.removeEventListener("change", this.onChangeBound, true);
     window.removeEventListener("popstate", this.onNavigationBound);
     window.removeEventListener("hashchange", this.onNavigationBound);
+    this.navigation?.removeEventListener("currententrychange", this.onNavigationBound);
     window.removeEventListener("pagehide", this.onPageHideBound);
     this.document.removeEventListener("visibilitychange", this.onVisibilityBound);
     window.removeEventListener("pageshow", this.onVisibilityBound);
@@ -143,6 +154,21 @@ export class DecisionReplayRecorder {
       this.now(),
       this.persuasionRecords(),
     );
+    const previousAmazon = snapshot.retailer === "amazon" && this.activeView?.snapshot.retailer === "amazon"
+      ? this.activeView.snapshot : undefined;
+    const changedAmazonVariant = previousAmazon && snapshot.selectedVariant &&
+      snapshot.selectedVariant !== previousAmazon.selectedVariant;
+    if (changedAmazonVariant && snapshot.productId === previousAmazon.productId &&
+      snapshot.viewedAt >= this.amazonVariantInteractionUntil) {
+      // Swatch previews can replace the displayed label without changing the selected offer.
+      this.clearAmazonVariantCandidate();
+      return;
+    }
+    if (previousAmazon && (changedAmazonVariant || snapshot.productId !== previousAmazon.productId)) {
+      if (!this.isAmazonVariantSettled(snapshot)) return;
+    } else {
+      this.clearAmazonVariantCandidate();
+    }
     if (this.activeView?.productId === snapshot.productId) {
       const previous = this.activeView.snapshot;
       if (this.adapter.isLinkSourcePage && previous.persuasion?.length) {
@@ -154,7 +180,12 @@ export class DecisionReplayRecorder {
         snapshot.persuasion = [...encountered.values()].slice(0, 12);
       }
       if (snapshot.selectedVariant && snapshot.selectedVariant !== previous.selectedVariant) {
-        this.emit(createDecisionEvent("VARIANT_CHANGE", snapshot.viewedAt, { productId: snapshot.productId, product: snapshot }));
+        const event = createDecisionEvent("VARIANT_CHANGE", snapshot.viewedAt, { productId: snapshot.productId, product: snapshot });
+        this.activeView.variantEvent = event;
+        this.amazonVariantInteractionUntil = 0;
+        this.emit(event);
+      } else if (snapshot.retailer === "amazon" && snapshot.currentPrice && snapshot.currentPrice !== previous.currentPrice) {
+        this.updateAmazonReplayPrice(this.activeView, snapshot);
       }
       this.activeView.snapshot = snapshot;
       this.currentUrl = url;
@@ -165,14 +196,19 @@ export class DecisionReplayRecorder {
       productId: snapshot.productId,
       product: snapshot,
     });
+    const variantEvent = changedAmazonVariant
+      ? createDecisionEvent("VARIANT_CHANGE", snapshot.viewedAt, { productId: snapshot.productId, product: snapshot })
+      : undefined;
     this.activeView = {
       productId: snapshot.productId,
       snapshot,
       startedAt: snapshot.viewedAt,
       event,
+      ...(variantEvent && { variantEvent }),
     };
     this.currentUrl = url;
     this.emit(event);
+    if (variantEvent) this.emit(variantEvent);
   }
 
   public stopActiveView(leftAt?: number, eventId?: string): void {
@@ -190,15 +226,57 @@ export class DecisionReplayRecorder {
   }
 
   private finishActiveView(leftAt: number): void {
+    this.clearAmazonVariantCandidate();
+    this.amazonVariantInteractionUntil = 0;
     const activeView = this.activeView;
     if (!activeView) return;
+    const { snapshot, event } = activeView;
+    const product = snapshot.retailer === "amazon" && event.product
+      ? { ...event.product, ...(snapshot.persuasion && { persuasion: snapshot.persuasion }) }
+      : snapshot;
     this.emit({
-      ...activeView.event,
-      product: activeView.snapshot,
+      ...event,
+      product,
       leftAt,
       durationMs: Math.max(0, leftAt - activeView.startedAt),
     });
     this.activeView = undefined;
+  }
+
+  private updateAmazonReplayPrice(activeView: ActiveView, snapshot: ActiveView["snapshot"]): void {
+    // Amazon can update the selected option before replacing its displayed price.
+    const event = activeView.variantEvent ?? activeView.event;
+    if (event.product?.selectedVariant !== snapshot.selectedVariant) return;
+    const updated = { ...event, product: { ...snapshot, viewedAt: event.timestamp } };
+    if (activeView.variantEvent) {
+      activeView.variantEvent = updated;
+      if (activeView.event.product?.selectedVariant === snapshot.selectedVariant) {
+        activeView.event = { ...activeView.event, product: { ...snapshot, viewedAt: activeView.event.timestamp } };
+        this.emit(activeView.event);
+      }
+    } else activeView.event = updated;
+    this.emit(updated);
+  }
+
+  private isAmazonVariantSettled(snapshot: ActiveView["snapshot"]): boolean {
+    const candidate = this.amazonVariantCandidate;
+    if (candidate?.productId === snapshot.productId && candidate.variant === snapshot.selectedVariant) {
+      return candidate.ready;
+    }
+    this.clearAmazonVariantCandidate();
+    const next = { productId: snapshot.productId, variant: snapshot.selectedVariant, ready: false };
+    this.amazonVariantCandidate = next;
+    this.amazonVariantTimer = window.setTimeout(() => {
+      next.ready = true;
+      this.refresh();
+    }, AMAZON_VARIANT_SETTLE_MS);
+    return false;
+  }
+
+  private clearAmazonVariantCandidate(): void {
+    if (this.amazonVariantTimer !== undefined) window.clearTimeout(this.amazonVariantTimer);
+    this.amazonVariantTimer = undefined;
+    this.amazonVariantCandidate = undefined;
   }
 
   private recordClick(event: MouseEvent): void {
@@ -208,6 +286,7 @@ export class DecisionReplayRecorder {
     const scoped = Boolean(this.adapter.isLinkSourcePage);
     const url = globalThis.location?.href ?? this.currentUrl;
     if (this.adapter.isLinkSourcePage && (!event.isTrusted || this.document.visibilityState !== "visible" || !this.adapter.isLinkSourcePage(url))) return;
+    if (this.recordAmazonVariantInteraction(target)) return;
     const productLink = findProductLink(target, this.adapter);
     if (productLink) {
       if (this.activeView) this.finishActiveView(this.now());
@@ -255,6 +334,7 @@ export class DecisionReplayRecorder {
   private recordChange(event: Event): void {
     const target = event.target;
     if (!(target instanceof Element) || !this.activeView) return;
+    if (event.isTrusted && this.recordAmazonVariantInteraction(target)) return;
     if (this.adapter.findInteractionRoot) {
       if (event.isTrusted && this.adapter.findInteractionRoot(this.document)?.contains(target) && isVariantControl(target)) this.scheduleRefresh();
       return;
@@ -273,6 +353,15 @@ export class DecisionReplayRecorder {
   private persuasionRecords(): PersuasionRecord[] {
     const targets = this.adapter.findNeutralizationTargets(this.document);
     return targets.map((target) => persuasionRecord(target, Boolean(this.adapter.isLinkSourcePage)));
+  }
+
+  private recordAmazonVariantInteraction(target: Element): boolean {
+    if (this.activeView?.snapshot.retailer !== "amazon" ||
+      !target.closest('#twister, [id^="inline-twister"], [id^="variation_"]') ||
+      !target.closest('button, a, select, input, [role="radio"], [role="option"]')) return false;
+    this.amazonVariantInteractionUntil = this.now() + AMAZON_VARIANT_INTERACTION_MS;
+    this.scheduleRefresh();
+    return true;
   }
 
   private emit(event: DecisionEvent): void {

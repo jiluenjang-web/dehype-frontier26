@@ -103,7 +103,7 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
         const identity = typeof product?.url === "string" && taiwanProductIdentity(product.url);
         if (sender.frameId !== 0 || !retailer || !identity || identity.retailer !== retailer || product?.retailer !== retailer ||
           message.event.productId !== `${retailer}:${identity.productId}` ||
-          (!completing && message.event.action !== "PRODUCT_CLICK" && (!productRetailer || identity.productId !== taiwanProductIdentity(url)?.productId))) return false;
+          (!completing && message.event.action !== "PRODUCT_CLICK" && !matchesReplayProductPage(sender, retailer, identity.productId))) return false;
       }
       const event =
         sender.tab?.id === undefined
@@ -211,6 +211,15 @@ if (typeof chrome !== "undefined" && chrome.tabs?.onRemoved) {
   chrome.tabs.onRemoved.addListener((tabId) => {
     void queueReplayUpdate(() => finishDecisionViewsForTab(tabId)).then(broadcastReplaySession);
   });
+}
+
+export function matchesReplayProductPage(sender: chrome.runtime.MessageSender, retailer: Retailer, productId: string): boolean {
+  const frame = taiwanProductIdentity(sender.url ?? "");
+  if (frame?.retailer !== retailer) return false;
+  if (frame.productId === productId) return true;
+  // Amazon may change the ASIN in the active tab during a same-document navigation.
+  const tab = retailer === "amazon" ? taiwanProductIdentity(sender.tab?.url ?? "") : undefined;
+  return tab?.retailer === retailer && tab.productId === productId;
 }
 
 async function finishOtherTabViews(event: DecisionEvent): Promise<void> {

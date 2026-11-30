@@ -6,7 +6,7 @@ const commonOfferSelectors = [
   '[data-testid="voucher-card"]', '[data-testid="product-voucher"]',
   '[data-testid="product-offer"]', '[data-testid="product-shipping-promotion"]',
 ];
-const excluded = '[hidden], [aria-hidden="true"], form, nav, aside, [role="dialog"], [data-testid*="recommend" i]';
+const excluded = '[hidden], [aria-hidden="true"], nav, aside, [role="dialog"], [data-testid*="recommend" i]';
 
 export interface TaiwanProductLayout {
   summary: string;
@@ -29,7 +29,15 @@ export function parseTaiwanProductUrl(pageUrl: string): URL | null {
 }
 
 export function visibleProductText(element: Element): string {
-  if (element.closest(excluded)) return "";
+  return readVisibleProductText(element, "form");
+}
+
+export function visibleProductTextWithAmazonBuyBox(element: Element): string {
+  return readVisibleProductText(element, "form:not(#addToCart)");
+}
+
+function readVisibleProductText(element: Element, excludedForms: string): string {
+  if (element.closest(excluded) || element.closest(excludedForms)) return "";
   const view = element.ownerDocument.defaultView;
   if (view?.getComputedStyle(element).visibility === "hidden") return "";
   for (let parent: Element | null = element; view && parent; parent = parent.parentElement) {

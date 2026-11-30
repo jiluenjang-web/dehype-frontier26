@@ -1,7 +1,7 @@
-import { MAX_AUDIT_LINES, type AuditSnapshot } from "../shared/promotionAudit";
+import { cleanAuditText, MAX_AUDIT_LINES, type AuditSnapshot } from "../shared/promotionAudit";
 import { parseMarketplacePrice } from "../shared/priceComparison";
 import type { UsRetailer } from "../shared/retailers";
-import { visibleProductText } from "./taiwanProductReader";
+import { visibleProductText, visibleProductTextWithAmazonBuyBox } from "./taiwanProductReader";
 
 export const usProductSummary = { amazon: "#dp, #dp-container", ebay: "main" };
 export const usProductTitles = { amazon: "#title #productTitle, #productTitle:not(input)", ebay: "h1.x-item-title__mainTitle, .x-item-title h1" };
@@ -9,17 +9,20 @@ export const usProductTitles = { amazon: "#title #productTitle, #productTitle:no
 const amazonCurrent = [
   '#corePrice_feature_div .a-price:not(.a-text-price) .a-offscreen, #corePriceDisplay_desktop_feature_div .a-price.priceToPay .a-offscreen',
   '#corePriceDisplay_desktop_feature_div .a-price:not(.a-text-price) .a-offscreen, #price_inside_buybox, #priceblock_ourprice, #priceblock_dealprice',
+  'form#addToCart .a-price.priceToPay:not(.a-text-price) .a-offscreen, form#addToCart #newBuyBoxPrice',
 ];
 const offerSelectors = {
   amazon: '#couponFeature .couponLabelText, #couponText, #corePriceDisplay_desktop_feature_div .savingsPercentage, #corePrice_feature_div .savingsPercentage',
   ebay: '.x-price-transparency--discount, .x-coupon .ux-textspans, .x-deals .ux-textspans',
 };
 
-function firstPrice(root: Element, selectors: string[]) {
+function firstPrice(root: Element, retailer: UsRetailer) {
+  const selectors = retailer === "amazon" ? amazonCurrent : [".x-price-primary"];
+  const readPriceText = retailer === "amazon" ? visibleProductTextWithAmazonBuyBox : visibleProductText;
   for (const selector of selectors) {
     const prices = [...root.querySelectorAll(selector)].flatMap((element) => {
       if (element.closest('del, s, .a-text-strike, .a-text-price:not(.a-price)')) return [];
-      const price = parseMarketplacePrice(visibleProductText(element));
+      const price = parseMarketplacePrice(readPriceText(element));
       return price ? [price] : [];
     });
     const distinct = new Map(prices.map((price) => [price.priceStr, price]));
@@ -28,17 +31,29 @@ function firstPrice(root: Element, selectors: string[]) {
   return undefined;
 }
 
+function readAmazonVariantLabels(root: Element): string[] {
+  const rows = [...root.querySelectorAll('[id^="inline-twister-row-"]')];
+  if (!rows.length) return [...root.querySelectorAll('#twister .selection, .inline-twister-dim-title-value, [id^="variation_"] .selection, #twister [aria-checked="true"]')].map(visibleProductText);
+  return rows.map((row) => {
+    const selected = row.querySelector('.inline-twister-swatch [role="radio"][aria-checked="true"]');
+    const image = selected?.closest('.inline-twister-swatch')?.querySelector('img.swatch-image[alt]');
+    const label = cleanAuditText(image?.getAttribute('alt') ?? "");
+    if (label) return label;
+    const heading = row.querySelector('.inline-twister-dim-title-value');
+    return heading ? visibleProductText(heading) : "";
+  });
+}
+
 export function extractUsProductPreview(document: Document, retailer: UsRetailer, includeOffers = true): AuditSnapshot {
   const root = document.querySelector(usProductSummary[retailer]);
   const product = [...root?.querySelectorAll(usProductTitles[retailer]) ?? []].map(visibleProductText).find(Boolean);
   if (!root || !product) throw new Error(`Open a fully loaded ${retailer === "amazon" ? "Amazon" : "eBay"} product page.`);
   const auctionOnly = retailer === "ebay" && Boolean(root.querySelector('.x-bid-action, #bidBtn_btn_1')) &&
     !root.querySelector('#binBtn_btn_1, .x-bin-action');
-  const current = auctionOnly ? undefined : firstPrice(root, retailer === "amazon" ? amazonCurrent : [".x-price-primary"]);
-  const selections = retailer === "amazon"
-    ? '#twister .selection, .inline-twister-dim-title-value, [id^="variation_"] .selection, #twister [aria-checked="true"]'
-    : '.x-msku-evo .listbox-button__text, .x-msku-evo .listbox-button__control .btn__text, .x-msku-evo [role="option"][aria-selected="true"]';
-  const variant = [...new Set([...root.querySelectorAll(selections)].map(visibleProductText)
+  const current = auctionOnly ? undefined : firstPrice(root, retailer);
+  const selections = retailer === "amazon" ? readAmazonVariantLabels(root)
+    : [...root.querySelectorAll('.x-msku-evo .listbox-button__text, .x-msku-evo .listbox-button__control .btn__text, .x-msku-evo [role="option"][aria-selected="true"]')].map(visibleProductText);
+  const variant = [...new Set(selections
     .map((value) => value.replace(/\s*selected$/i, "").trim()).filter((value) => value && !/^(?:select|choose)(?:\b|…)/i.test(value)))].join(" · ");
   const offers = includeOffers ? [...root.querySelectorAll(offerSelectors[retailer])]
     .map(visibleProductText).filter(Boolean).slice(0, MAX_AUDIT_LINES) : [];

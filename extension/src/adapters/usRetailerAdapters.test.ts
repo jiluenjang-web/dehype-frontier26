@@ -42,7 +42,7 @@ describe("Amazon.com and eBay.com", () => {
     const replay = productSnapshotFromInfo(url, createTaiwanReplayAdapter(retailer).extractProductInfo(document, url));
     expect(replay).toMatchObject({ retailer, currentPrice: price, selectedVariant: variant });
     expect(replay.url).not.toContain("tracking");
-    const need = evaluateTaiwanNeedMatch({ name: snapshot.product, price, marketplace: true, description: copies[1]?.value }, {
+    const need = evaluateTaiwanNeedMatch({ name: snapshot.product, price: snapshot.currentPrice, marketplace: true, description: copies[1]?.value }, {
       minBudget: null, maxBudget: 1000, mustHave: ["stainless steel"], niceToHave: [], exclude: [],
     });
     expect(need.budget?.status).toBe("matched");
@@ -55,6 +55,28 @@ describe("Amazon.com and eBay.com", () => {
     expect(taiwanReplayAction(cart)).toBe("ADD_TO_CART");
     handle.restore();
     expect(root.outerHTML).toBe(original);
+  });
+
+  it("uses the visible Amazon buy box price for budget matching and replay", () => {
+    const url = "https://www.amazon.com/dp/B0DPXYBWPD";
+    document.body.innerHTML = `<main id="dp"><h1 id="productTitle">Insulated Bottle</h1>
+      <form id="addToCart"><div id="corePrice_feature_div">
+        <span class="a-price"><span class="a-offscreen">TWD791.41</span></span>
+        <span class="a-price a-text-price"><span class="a-offscreen">TWD1,319.23</span></span>
+        <div hidden><span class="a-price"><span class="a-offscreen">TWD1.00</span></span></div>
+      </div></form>
+      <form id="unrelated"><span id="price_inside_buybox">TWD99.00</span></form></main>`;
+    const snapshot = readPromotionPage(document, url);
+    expect(snapshot.currentPrice).toBe("TWD 791.41");
+    const need = evaluateTaiwanNeedMatch({ name: snapshot.product, price: snapshot.currentPrice, marketplace: true }, {
+      minBudget: null, maxBudget: 800, mustHave: [], niceToHave: [], exclude: [],
+    });
+    expect(need.budget?.status).toBe("matched");
+    const replay = productSnapshotFromInfo(url, createTaiwanReplayAdapter("amazon").extractProductInfo(document, url));
+    expect(replay.currentPrice).toBe("TWD 791.41");
+
+    document.querySelector("#addToCart")?.setAttribute("hidden", "");
+    expect(readPromotionPage(document, url).currentPrice).toBeUndefined();
   });
 
   it("parses eBay item specifics and skips auction-only prices", () => {
