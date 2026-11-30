@@ -39,8 +39,19 @@ describe("buildDecisionTrace", () => {
     ];
     expect(buildDecisionTrace(session)).toMatchObject({ finalPrice: 450, finalPriceLabel: "NT$450",
       budgetAlignment: { currency: "TWD", difference: -50, status: "over-budget" } });
-    session.intent = { budget: "USD 400" };
-    expect(buildDecisionTrace(session).budgetAlignment).toBeUndefined();
+    session.intent = { budget: "400", budgetCurrency: "USD" };
+    expect(buildDecisionTrace(session).budgetAlignment).toEqual({ budget: 400, currency: "USD", status: "unknown" });
+  });
+
+  it.each(["amazon", "ebay"] as const)("keeps replay budget unknown for a TWD budget on %s in USD", (retailer) => {
+    const session = createDecisionSession(100);
+    session.intent = { budget: "1000", budgetCurrency: "TWD" };
+    const product = { productId: `${retailer}:123`, url: `https://www.${retailer}.com`,
+      name: "Bottle", retailer, viewedAt: 200, currentPrice: "USD 50" };
+    session.events = [createDecisionEvent("ADD_TO_CART", 200, { productId: product.productId, product })];
+    expect(buildDecisionTrace(session).budgetAlignment).toEqual({ budget: 1000, currency: "TWD", status: "unknown" });
+    session.intent = { budget: "40", budgetCurrency: "USD" };
+    expect(buildDecisionTrace(session).budgetAlignment).toMatchObject({ status: "over-budget", difference: -10 });
   });
 
   it("computes deterministic journey metrics", () => {

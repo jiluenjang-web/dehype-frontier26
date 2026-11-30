@@ -1,4 +1,4 @@
-import type { NeedMatchAssessment, NeedMatchItem, NeedMatchResult } from "./needMatch";
+import { assessBudget, type NeedMatchItem, type NeedMatchResult } from "./needMatch";
 import type { UserNeed } from "./userNeed";
 import { parseMarketplacePrice, parseTwdPrice } from "./priceComparison";
 
@@ -17,23 +17,12 @@ export interface TaiwanNeedMatchFacts {
 export interface TaiwanNeedMatchView {
   result: NeedMatchResult;
   source: "local" | "model";
+  exchange?: { price: string; pageUrl: string; variant?: string };
 }
 
 export function evaluateTaiwanNeedMatch(facts: TaiwanNeedMatchFacts, need: UserNeed): NeedMatchResult {
   const price = facts.price ? (facts.marketplace ? parseMarketplacePrice(facts.price) : parseTwdPrice(facts.price, true)) : undefined;
-  const amount = price?.price;
-  let budget: NeedMatchAssessment | null = null;
-  if (need.minBudget !== null || need.maxBudget !== null) {
-    if (amount === undefined || !Number.isFinite(amount)) {
-      budget = { status: "unknown", explanation: "目前商品頁未顯示可確認的單一標價。" };
-    } else {
-      const within = amount >= (need.minBudget ?? 0) && amount <= (need.maxBudget ?? Infinity);
-      budget = {
-        status: within ? "matched" : "mismatched",
-        explanation: `頁面標價 ${price?.currency === "TWD" ? "NT$" : `${price?.currency} `}${amount.toLocaleString("zh-TW")}，${within ? "在預算內" : "超出預算範圍"}。`,
-      };
-    }
-  }
+  const budget = assessBudget(need, price);
 
   const evidence = [facts.variant, facts.name, facts.description].filter((value): value is string => Boolean(value));
   const evaluate = (items: string[], exclude = false): NeedMatchItem[] => items.map((requirement) => {
@@ -69,7 +58,7 @@ export function applyTaiwanNeedMatchModel(local: NeedMatchResult, model: NeedMat
   });
 }
 
-function summarizeTaiwanNeedMatch(details: Omit<NeedMatchResult, "status" | "explanation">): NeedMatchResult {
+export function summarizeTaiwanNeedMatch(details: Omit<NeedMatchResult, "status" | "explanation">): NeedMatchResult {
   const required = [...(details.budget ? [details.budget] : []), ...details.mustHave, ...details.exclude];
   const status = required.some((item) => item.status === "mismatched") ? "mismatched"
     : required.length > 0 && required.every((item) => item.status === "matched") ? "matched" : "unknown";

@@ -72,7 +72,14 @@
         <form id="user-need-form">
           <fieldset id="user-need-fields">
             <legend class="section-title">Preferences</legend>
-            <p id="taiwan-need-budget-note" class="storage-note" hidden>Budget amounts are in New Taiwan dollars on this site.</p>
+            <p class="storage-note">Choose the currency of your budget. Prices in another currency need a separate check.</p>
+            <label class="text-field"><span>Budget currency</span><select id="budget-currency" name="budgetCurrency">
+              <option value="">Choose currency</option>
+              <option value="TWD">TWD · New Taiwan dollar</option><option value="USD">USD · US dollar</option>
+              <option value="CAD">CAD · Canadian dollar</option><option value="AUD">AUD · Australian dollar</option>
+              <option value="NZD">NZD · New Zealand dollar</option><option value="EUR">EUR · Euro</option>
+              <option value="GBP">GBP · British pound</option><option value="JPY">JPY · Japanese yen</option>
+            </select></label>
             <div class="budget-grid"><label><span>Minimum budget</span><input id="min-budget" name="minBudget" type="number" min="0" step="any" inputmode="decimal" placeholder="Not set"></label><label><span>Maximum budget</span><input id="max-budget" name="maxBudget" type="number" min="0" step="any" inputmode="decimal" placeholder="Not set"></label></div>
             <label class="text-field"><span>Must have</span><textarea id="must-have" name="mustHave" rows="4" placeholder="One requirement per line"></textarea></label>
             <label class="text-field"><span>Nice to have</span><textarea id="nice-to-have" name="niceToHave" rows="4" placeholder="One preference per line"></textarea></label>
@@ -85,7 +92,12 @@
           <dl class="budget-summary"><div><dt>Minimum</dt><dd id="summary-min-budget">Not set</dd></div><div><dt>Maximum</dt><dd id="summary-max-budget">Not set</dd></div></dl>
           <div class="summary-list"><h3>Must have</h3><ul id="summary-must-have"></ul></div><div class="summary-list"><h3>Nice to have</h3><ul id="summary-nice-to-have"></ul></div><div class="summary-list exclude-list"><h3>Exclude</h3><ul id="summary-exclude"></ul></div>
         </section>
-        <section id="need-match-section" class="content-panel need-match-section" aria-labelledby="need-match-heading" hidden><div class="need-match-header"><h2 id="need-match-heading">Need Match</h2><span id="need-match-status" class="match-badge">Analyzing</span></div><p id="need-match-product" class="need-match-product"></p><p id="need-match-explanation" class="need-match-explanation"></p><div id="need-match-details" class="need-match-details"></div></section>
+        <section id="need-match-section" class="content-panel need-match-section" aria-labelledby="need-match-heading" hidden><div class="need-match-header"><h2 id="need-match-heading">Need Match</h2><span id="need-match-status" class="match-badge">Analyzing</span></div><p id="need-match-product" class="need-match-product"></p><p id="need-match-explanation" class="need-match-explanation"></p><div id="need-match-details" class="need-match-details"></div>
+          <div id="exchange-comparison" hidden>
+            <button id="exchange-compare" class="secondary-button full-button" type="button">換算後比對</button>
+            <p id="exchange-status" class="storage-note" role="status" aria-live="polite"></p>
+          </div>
+        </section>
       </section>
 
       <section id="prices-view" class="view" data-view="prices" hidden>

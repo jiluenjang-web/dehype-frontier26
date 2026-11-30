@@ -1,6 +1,7 @@
 import { parseLocalizedPrice } from "../adapters/temuProductAdapter";
 import { parseMarketplacePrice, parseTwdPrice } from "./priceComparison";
 import { isUsRetailer, type Retailer } from "./retailers";
+import { isBudgetCurrency } from "./userNeed";
 import type {
   DecisionEvent,
   DecisionSession,
@@ -93,17 +94,20 @@ export function buildDecisionTrace(session: DecisionSession): DecisionTrace {
   const marketplace = retailer && isUsRetailer(retailer);
   const finalPriceLabel = retailer && finalAction?.product ? finalAction.product.currentPrice
     : finalAction?.product?.currentPrice ?? finalProduct?.currentPrice;
-  const marketPrice = marketplace && finalPriceLabel ? parseMarketplacePrice(finalPriceLabel) : undefined;
+  const marketPrice = finalPriceLabel && (marketplace || !retailer) ? parseMarketplacePrice(finalPriceLabel) : undefined;
   const finalPrice = finalPriceLabel
     ? marketplace ? marketPrice?.price : retailer ? parseTwdPrice(finalPriceLabel)?.price : parseLocalizedPrice(finalPriceLabel)
     : undefined;
-  const currency = marketplace ? marketPrice?.currency : retailer ? "TWD" : undefined;
+  const currency = marketplace || !retailer ? marketPrice?.currency : "TWD";
   const statedBudget = session.intent?.budget;
-  const moneyBudget = marketplace && statedBudget ? parseMarketplacePrice(statedBudget) : undefined;
-  const budget = statedBudget
-    ? marketplace ? moneyBudget ? (moneyBudget.currency === currency ? moneyBudget.price : undefined)
-      : /^\s*\d+(?:[.,]\d+)*\s*$/.test(statedBudget) ? parseLocalizedPrice(statedBudget) : undefined
-      : retailer ? parseTwdPrice(statedBudget, true)?.price : parseLocalizedPrice(statedBudget)
+  const legacyMoney = typeof statedBudget === "string" ? parseMarketplacePrice(statedBudget) : undefined;
+  const explicitCurrency = session.intent?.budgetCurrency;
+  const budgetCurrency = isBudgetCurrency(explicitCurrency) ? explicitCurrency : legacyMoney?.currency;
+  const taggedAmount = isBudgetCurrency(explicitCurrency) && typeof statedBudget === "string" && statedBudget.trim()
+    ? Number(statedBudget) : undefined;
+  const budget = typeof statedBudget === "string" && statedBudget.trim()
+    ? taggedAmount ?? legacyMoney?.price ?? (marketplace ? undefined : retailer
+      ? parseTwdPrice(statedBudget, true)?.price : parseLocalizedPrice(statedBudget))
     : undefined;
   const trace: DecisionTrace = {
     products: [...productMap.values()].map((product) => ({
@@ -121,11 +125,11 @@ export function buildDecisionTrace(session: DecisionSession): DecisionTrace {
     ...(finalPrice !== undefined ? { finalPrice } : {}),
     ...(finalPriceLabel && { finalPriceLabel }),
     persuasionSignals: [...persuasionMap.values()],
-    ...(budget !== undefined ? { intent: { budget } } : {}),
+    ...(budget !== undefined && Number.isFinite(budget) && budget >= 0 ? { intent: { budget } } : {}),
   };
-  if (budget !== undefined) {
-    if (finalPrice === undefined) {
-      trace.budgetAlignment = { budget, status: "unknown" };
+  if (budget !== undefined && Number.isFinite(budget) && budget >= 0) {
+    if (finalPrice === undefined || (budgetCurrency && budgetCurrency !== currency)) {
+      trace.budgetAlignment = { budget, ...(budgetCurrency && { currency: budgetCurrency }), status: "unknown" };
     } else {
       const difference = Math.round((budget - finalPrice) * 100) / 100;
       trace.budgetAlignment = {

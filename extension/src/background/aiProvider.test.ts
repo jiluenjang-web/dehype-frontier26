@@ -21,6 +21,7 @@ const productValues = {
 };
 
 const userNeed = {
+  budgetCurrency: "USD",
   minBudget: 10,
   maxBudget: 50,
   mustHave: ["USB-C"],
@@ -206,7 +207,7 @@ describe("AI provider requests", () => {
           testCase.model,
           testCase.apiKey,
         ),
-        productValues: { ...productValues, domId: "dom-node-id" },
+        productValues: { ...productValues, currentPrice: "USD 12.99", domId: "dom-node-id" },
         userNeed,
         fetchImpl,
       }),
@@ -268,7 +269,7 @@ describe("Need Match response parsing", () => {
     expect(
       parseNeedMatchResult(
         `\`\`\`json\n${JSON.stringify(responseWithUntrustedRequirements)}\n\`\`\``,
-        productValues,
+        { ...productValues, currentPrice: "USD 12.99" },
         userNeed,
       ),
     ).toMatchObject({
@@ -283,9 +284,9 @@ describe("Need Match response parsing", () => {
       parseNeedMatchResult(
         JSON.stringify({
           ...needMatchResponse,
-          budget: { status: "mismatched", explanation: "Too expensive." },
+          budget: { status: "matched", explanation: "In range." },
         }),
-        productValues,
+        { ...productValues, currentPrice: "USD 90" },
         userNeed,
       ).status,
     ).toBe("mismatched");
@@ -296,7 +297,7 @@ describe("Need Match response parsing", () => {
           ...needMatchResponse,
           mustHave: [{ status: "unknown", explanation: "Not specified." }],
         }),
-        productValues,
+        { ...productValues, currentPrice: "USD 12.99" },
         userNeed,
       ).status,
     ).toBe("unknown");

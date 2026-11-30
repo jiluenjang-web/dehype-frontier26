@@ -11,6 +11,7 @@ export {
 export type { UserNeed, UserNeedStorage } from "../shared/userNeed.js";
 
 export interface UserNeedFormValues {
+  budgetCurrency?: string;
   minBudget: string;
   maxBudget: string;
   mustHave: string;
@@ -19,13 +20,20 @@ export interface UserNeedFormValues {
 }
 
 export function parseUserNeedForm(values: UserNeedFormValues): UserNeed {
-  return validateUserNeed({
-    minBudget: parseBudget(values.minBudget, "Minimum budget"),
-    maxBudget: parseBudget(values.maxBudget, "Maximum budget"),
+  const minBudget = parseBudget(values.minBudget, "Minimum budget");
+  const maxBudget = parseBudget(values.maxBudget, "Maximum budget");
+  const parsed = validateUserNeed({
+    budgetCurrency: values.budgetCurrency || undefined,
+    minBudget,
+    maxBudget,
     mustHave: parseLines(values.mustHave),
     niceToHave: parseLines(values.niceToHave),
     exclude: parseLines(values.exclude),
   });
+  if ((minBudget !== null || maxBudget !== null) && !parsed.budgetCurrency) {
+    throw new Error("Choose a currency for your budget.");
+  }
+  return parsed;
 }
 
 function parseBudget(value: string, label: string): number | null {

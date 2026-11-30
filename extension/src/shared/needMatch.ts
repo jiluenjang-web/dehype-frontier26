@@ -1,3 +1,6 @@
+import type { ParsedPrice } from "./priceComparison.js";
+import type { UserNeed } from "./userNeed.js";
+
 export const NEED_MATCH_STORAGE_KEY = "needMatchAnalysis";
 
 export const NEED_MATCH_STATUSES = [
@@ -11,6 +14,22 @@ export type NeedMatchStatus = (typeof NEED_MATCH_STATUSES)[number];
 export interface NeedMatchAssessment {
   status: NeedMatchStatus;
   explanation: string;
+}
+
+export function assessBudget(need: UserNeed, price?: ParsedPrice): NeedMatchAssessment | null {
+  if (need.minBudget === null && need.maxBudget === null) return null;
+  if (!need.budgetCurrency) {
+    return { status: "unknown", explanation: "Choose the currency of your saved budget to compare it with the item price." };
+  }
+  if (!price) {
+    return { status: "unknown", explanation: "The page does not show a single price with a recognized currency." };
+  }
+  if (price.currency !== need.budgetCurrency) {
+    return { status: "unknown", explanation: `Your budget is in ${need.budgetCurrency}, and the item price is in ${price.currency}.` };
+  }
+  const within = price.price >= (need.minBudget ?? 0) && price.price <= (need.maxBudget ?? Infinity);
+  return { status: within ? "matched" : "mismatched",
+    explanation: `The listed price ${price.priceStr} is ${within ? "within" : "outside"} your budget range.` };
 }
 
 export interface NeedMatchItem extends NeedMatchAssessment {

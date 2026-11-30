@@ -171,7 +171,7 @@ function renderIntentSummary() {
     intentSummary.textContent = "No saved purchase intent yet.";
     return;
   }
-  const budgetRange = formatBudgetRange(savedUserNeed.minBudget, savedUserNeed.maxBudget);
+  const budgetRange = formatBudgetRange(savedUserNeed.minBudget, savedUserNeed.maxBudget, savedUserNeed.budgetCurrency);
   const criteriaCount = savedUserNeed.mustHave.length + savedUserNeed.niceToHave.length + savedUserNeed.exclude.length;
   intentSummary.textContent = `${budgetRange} · ${criteriaCount} saved ${criteriaCount === 1 ? "criterion" : "criteria"}`;
 }
@@ -179,17 +179,18 @@ function renderIntentSummary() {
 function sessionWithSavedBudget() {
   return {
     ...session,
-    intent: savedUserNeed?.maxBudget === null || savedUserNeed?.maxBudget === undefined
+    intent: savedUserNeed?.maxBudget == null || !savedUserNeed.budgetCurrency
       ? undefined
-      : { budget: String(savedUserNeed.maxBudget) },
+      : { budget: String(savedUserNeed.maxBudget), budgetCurrency: savedUserNeed.budgetCurrency },
   };
 }
 
-function formatBudgetRange(minimum, maximum) {
+function formatBudgetRange(minimum, maximum, currency) {
   if (minimum === null && maximum === null) return "Budget not set";
-  if (minimum === null) return `Budget up to ${formatMoney(maximum)}`;
-  if (maximum === null) return `Budget from ${formatMoney(minimum)}`;
-  return `Budget ${formatMoney(minimum)}–${formatMoney(maximum)}`;
+  if (!currency) return "Choose your saved budget currency in User Need";
+  if (minimum === null) return `Budget up to ${formatMoney(maximum, currency)}`;
+  if (maximum === null) return `Budget from ${formatMoney(minimum, currency)}`;
+  return `Budget ${formatMoney(minimum, currency)}–${formatMoney(maximum, currency)}`;
 }
 
 function attentionTile(product, index) {

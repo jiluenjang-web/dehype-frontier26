@@ -7,6 +7,7 @@ import { applyInlineRebuild } from "../content/inlineRebuilder";
 import { taiwanReplayAction } from "../content/decisionReplayRecorder";
 import { productSnapshotFromInfo } from "../shared/decisionReplay";
 import { evaluateTaiwanNeedMatch } from "../shared/taiwanNeedMatch";
+import { emptyUserNeed, loadUserNeed, saveUserNeed } from "../shared/userNeed";
 import { readTaiwanSearchLocation, summarizeTaiwanPriceSearch, taiwanSearchUrl } from "../shared/taiwanPriceSearch";
 import { readEbayItemSpecifics } from "./usProductAdapter";
 
@@ -43,7 +44,7 @@ describe("Amazon.com and eBay.com", () => {
     expect(replay).toMatchObject({ retailer, currentPrice: price, selectedVariant: variant });
     expect(replay.url).not.toContain("tracking");
     const need = evaluateTaiwanNeedMatch({ name: snapshot.product, price: snapshot.currentPrice, marketplace: true, description: copies[1]?.value }, {
-      minBudget: null, maxBudget: 1000, mustHave: ["stainless steel"], niceToHave: [], exclude: [],
+      budgetCurrency: retailer === "amazon" ? "TWD" : "USD", minBudget: null, maxBudget: 1000, mustHave: ["stainless steel"], niceToHave: [], exclude: [],
     });
     expect(need.budget?.status).toBe("matched");
     expect(need.mustHave[0]?.status).toBe("matched");
@@ -69,7 +70,7 @@ describe("Amazon.com and eBay.com", () => {
     const snapshot = readPromotionPage(document, url);
     expect(snapshot.currentPrice).toBe("TWD 791.41");
     const need = evaluateTaiwanNeedMatch({ name: snapshot.product, price: snapshot.currentPrice, marketplace: true }, {
-      minBudget: null, maxBudget: 800, mustHave: [], niceToHave: [], exclude: [],
+      budgetCurrency: "TWD", minBudget: null, maxBudget: 800, mustHave: [], niceToHave: [], exclude: [],
     });
     expect(need.budget?.status).toBe("matched");
     const replay = productSnapshotFromInfo(url, createTaiwanReplayAdapter("amazon").extractProductInfo(document, url));
@@ -77,6 +78,30 @@ describe("Amazon.com and eBay.com", () => {
 
     document.querySelector("#addToCart")?.setAttribute("hidden", "");
     expect(readPromotionPage(document, url).currentPrice).toBeUndefined();
+  });
+
+  it("keeps a Taiwan budget in TWD after switching to Amazon and eBay", async () => {
+    const values: Record<string, unknown> = {};
+    const storage = { get: async () => values, set: async (next: Record<string, unknown>) => Object.assign(values, next) };
+    await saveUserNeed(storage, { ...emptyUserNeed(), budgetCurrency: "TWD", maxBudget: 1000 });
+    const pages = [
+      ["https://www.momoshop.com.tw/product/123", '<main id="goodsDetail"><h1>保溫瓶</h1><div class="primary-price">NT$750</div></main>', "matched"],
+      ["https://www.amazon.com/dp/B0DPXYBWPD", amazonPage.replace("TWD791.41", "$50.00"), "unknown"],
+      ["https://www.ebay.com/itm/366731036386", ebayPage, "unknown"],
+      ["https://www.amazon.com/dp/B0DPXYBWPD", amazonPage, "matched"],
+    ] as const;
+    for (const [url, markup, expected] of pages) {
+      document.body.innerHTML = markup;
+      const page = readPromotionPage(document, url);
+      const budget = await loadUserNeed(storage);
+      expect(budget).toMatchObject({ budgetCurrency: "TWD", maxBudget: 1000 });
+      const result = evaluateTaiwanNeedMatch({ name: page.product, price: page.preview?.price ?? page.currentPrice, marketplace: !url.includes("momoshop") }, budget!);
+      expect(result.budget?.status).toBe(expected);
+      if (expected === "unknown") expect(result.budget?.explanation).toContain("item price is in USD");
+    }
+    const legacy = evaluateTaiwanNeedMatch({ name: "Bottle", price: "USD 50", marketplace: true },
+      { ...emptyUserNeed(), maxBudget: 1000 });
+    expect(legacy.budget).toMatchObject({ status: "unknown", explanation: expect.stringContaining("Choose the currency") });
   });
 
   it("parses eBay item specifics and skips auction-only prices", () => {

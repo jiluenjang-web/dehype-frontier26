@@ -9,6 +9,7 @@ import {
   type AiSettings,
 } from "../shared/aiSettings.js";
 import {
+  assessBudget,
   clearNeedMatchAnalysis,
   loadNeedMatchAnalysis,
   NEED_MATCH_STORAGE_KEY,
@@ -19,15 +20,18 @@ import {
   type NeedMatchResult,
   type NeedMatchStatus,
 } from "../shared/needMatch.js";
-import { TAIWAN_NEED_MATCH_GET, TAIWAN_NEED_MATCH_UPDATED, type TaiwanNeedMatchView } from "../shared/taiwanNeedMatch.js";
+import { summarizeTaiwanNeedMatch, TAIWAN_NEED_MATCH_GET, TAIWAN_NEED_MATCH_UPDATED, type TaiwanNeedMatchView } from "../shared/taiwanNeedMatch.js";
 import { isTaiwanPriceSearchPlan, readTaiwanSearchLocation, taiwanSearchProductLink, taiwanSearchUrl } from "../shared/taiwanPriceSearch.js";
-import { isRetailer, isUsRetailer, retailers } from "../shared/retailers.js";
+import { isRetailer, retailers } from "../shared/retailers.js";
 import { compareTaiwanPrices } from "./taiwanPriceComparison.js";
 import {
   createPriceBins,
   isBinInBudget,
+  parseMarketplacePrice,
+  type ParsedPrice,
   type PriceBin,
 } from "../shared/priceComparison.js";
+import { convertExchangePrice, fetchExchangeRate, isExchangeCurrency, type ExchangeCurrency } from "../shared/exchangeRates.js";
 import type {
   GetPageStateResponse,
   PriceComparisonResult,
@@ -53,6 +57,7 @@ type StatusState = "neutral" | "success" | "error";
 
 const form = requiredElement<HTMLFormElement>("#user-need-form");
 const fields = requiredElement<HTMLFieldSetElement>("#user-need-fields");
+const budgetCurrencyInput = requiredElement<HTMLSelectElement>("#budget-currency");
 const minBudgetInput = requiredElement<HTMLInputElement>("#min-budget");
 const maxBudgetInput = requiredElement<HTMLInputElement>("#max-budget");
 const mustHaveInput = requiredElement<HTMLTextAreaElement>("#must-have");
@@ -76,7 +81,9 @@ const needMatchStatus = requiredElement<HTMLElement>("#need-match-status");
 const needMatchProduct = requiredElement<HTMLElement>("#need-match-product");
 const needMatchExplanation = requiredElement<HTMLElement>("#need-match-explanation");
 const needMatchDetails = requiredElement<HTMLElement>("#need-match-details");
-const taiwanNeedBudgetNote = requiredElement<HTMLElement>("#taiwan-need-budget-note");
+const exchangeComparison = requiredElement<HTMLElement>("#exchange-comparison");
+const exchangeCompare = requiredElement<HTMLButtonElement>("#exchange-compare");
+const exchangeStatus = requiredElement<HTMLElement>("#exchange-status");
 const priceStatus = requiredElement<HTMLElement>("#price-status");
 const priceChart = requiredElement<HTMLElement>("#price-chart");
 const priceBudgetLabel = requiredElement<HTMLElement>("#price-budget-label");
@@ -107,6 +114,7 @@ let needMatchViewRevision = 0;
 let activeTaiwanTabId: number | undefined;
 let pageStateRevision = 0;
 let priceComparisonRevision = 0;
+let savedNeed = emptyUserNeed();
 let priceComparisonTabId: number | undefined;
 let priceSearchAbort: AbortController | undefined;
 let priceComparisonSupported = false;
@@ -114,6 +122,15 @@ let currentView: ViewName = "home";
 let isNeutralized = false;
 let localNeutralization = false;
 let previousProvider = providerInput.value;
+let exchangeContext: {
+  signature: string;
+  price: ParsedPrice;
+  target: ExchangeCurrency;
+  need: UserNeed;
+  result: NeedMatchResult;
+  source: TaiwanNeedMatchView["source"];
+  converted?: ParsedPrice;
+} | undefined;
 
 for (const target of document.querySelectorAll<HTMLElement>("[data-view-target]")) {
   target.addEventListener("click", () => {
@@ -127,6 +144,7 @@ refreshPricesButton.addEventListener("click", () => void requestPriceComparison(
 neutralizeButton.addEventListener("click", () => void toggleNeutralize());
 providerInput.addEventListener("change", updateProviderDefault);
 settingsForm.addEventListener("submit", (event) => void submitSettings(event));
+exchangeCompare.addEventListener("click", () => void compareWithExchangeRate());
 
 form.addEventListener("input", () => {
   if (!isEditing) return;
@@ -215,11 +233,13 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 
 chrome.tabs.onActivated?.addListener(({ tabId }) => {
+  if (activeTaiwanTabId !== tabId && exchangeContext) hideNeedMatchAnalysis();
   if (currentView === "prices" && priceComparisonTabId !== undefined && tabId !== priceComparisonTabId) showView("home");
   void initializePageState();
 });
 window.addEventListener("pagehide", () => priceSearchAbort?.abort());
-chrome.tabs.onUpdated?.addListener((_tabId, changeInfo, tab) => {
+chrome.tabs.onUpdated?.addListener((tabId, changeInfo, tab) => {
+  if (tabId === activeTaiwanTabId && changeInfo.url && exchangeContext) hideNeedMatchAnalysis();
   if (tab.active && (changeInfo.status === "complete" || changeInfo.url)) {
     void initializePageState();
   }
@@ -289,7 +309,6 @@ function showView(view: ViewName): void {
 async function initializePageState(): Promise<void> {
   const revision = ++pageStateRevision;
   let taiwanTabId: number | undefined;
-  let retailer;
   localNeutralization = false;
   priceComparisonSupported = false;
   setProductAvailability("checking");
@@ -301,8 +320,7 @@ async function initializePageState(): Promise<void> {
       return;
     }
     const tabUrl = typeof tab.url === "string" ? tab.url : "";
-    retailer = productPageRetailer(tabUrl);
-    localNeutralization = Boolean(retailer);
+    localNeutralization = Boolean(productPageRetailer(tabUrl));
     priceComparisonSupported = localNeutralization || isSupportedTemuProductUrl(tabUrl) || Boolean(readTaiwanSearchLocation(tabUrl));
     if (localNeutralization) taiwanTabId = tab.id;
     try {
@@ -311,7 +329,6 @@ async function initializePageState(): Promise<void> {
       });
       if (revision !== pageStateRevision) return;
       if (isPageStateResponse(response)) {
-        retailer = response.retailer ?? retailer;
         localNeutralization = response.localNeutralization === true || localNeutralization;
         priceComparisonSupported = response.priceComparisonSupported ?? (response.supportedProduct || response.priceComparisonActive);
         if (localNeutralization) taiwanTabId = tab.id;
@@ -338,10 +355,6 @@ async function initializePageState(): Promise<void> {
     if (revision === pageStateRevision) {
       if (activeTaiwanTabId !== taiwanTabId) hideNeedMatchAnalysis();
       activeTaiwanTabId = taiwanTabId;
-      taiwanNeedBudgetNote.hidden = activeTaiwanTabId === undefined;
-      taiwanNeedBudgetNote.textContent = retailer && isUsRetailer(retailer)
-        ? "Budget amounts use the currency shown for the item. No currency conversion is applied."
-        : "Budget amounts are in New Taiwan dollars on this site.";
       void initializeNeedMatchAnalysis();
     }
   }
@@ -477,7 +490,8 @@ async function initializeNeedMatchAnalysis(): Promise<void> {
       if (typeof response === "object" && response !== null && "type" in response && response.type === TAIWAN_NEED_MATCH_GET &&
         "view" in response && typeof response.view === "object" && response.view !== null && "result" in response.view &&
         "source" in response.view && (response.view.source === "local" || response.view.source === "model")) {
-        renderNeedMatchResult(validateNeedMatchResult(response.view.result), response.view.source);
+        const result = validateNeedMatchResult(response.view.result);
+        renderMarketplaceNeedMatch(result, response.view.source, "exchange" in response.view ? response.view.exchange : undefined);
       } else {
         hideNeedMatchAnalysis();
       }
@@ -496,11 +510,13 @@ async function initializeNeedMatchAnalysis(): Promise<void> {
 }
 
 function readForm(): UserNeed {
-  const values: UserNeedFormValues = { minBudget: minBudgetInput.value, maxBudget: maxBudgetInput.value, mustHave: mustHaveInput.value, niceToHave: niceToHaveInput.value, exclude: excludeInput.value };
+  const values: UserNeedFormValues = { budgetCurrency: budgetCurrencyInput.value, minBudget: minBudgetInput.value, maxBudget: maxBudgetInput.value, mustHave: mustHaveInput.value, niceToHave: niceToHaveInput.value, exclude: excludeInput.value };
   return parseUserNeedForm(values);
 }
 
 function populateForm(userNeed: UserNeed): void {
+  savedNeed = userNeed;
+  budgetCurrencyInput.value = userNeed.budgetCurrency ?? "";
   minBudgetInput.value = budgetInputValue(userNeed.minBudget);
   maxBudgetInput.value = budgetInputValue(userNeed.maxBudget);
   mustHaveInput.value = userNeed.mustHave.join("\n");
@@ -509,8 +525,8 @@ function populateForm(userNeed: UserNeed): void {
 }
 
 function renderSummary(userNeed: UserNeed): void {
-  summaryMinBudget.textContent = budgetSummaryValue(userNeed.minBudget);
-  summaryMaxBudget.textContent = budgetSummaryValue(userNeed.maxBudget);
+  summaryMinBudget.textContent = budgetSummaryValue(userNeed.minBudget, userNeed.budgetCurrency);
+  summaryMaxBudget.textContent = budgetSummaryValue(userNeed.maxBudget, userNeed.budgetCurrency);
   renderList(summaryMustHave, userNeed.mustHave);
   renderList(summaryNiceToHave, userNeed.niceToHave);
   renderList(summaryExclude, userNeed.exclude);
@@ -562,6 +578,7 @@ function renderNeedMatchResult(result: NeedMatchResult, source?: TaiwanNeedMatch
 }
 
 function renderNeedMatchError(message: string): void {
+  resetExchangeComparison();
   needMatchSection.hidden = false;
   needMatchStatus.textContent = "Error";
   needMatchStatus.dataset.matchStatus = "mismatched";
@@ -572,10 +589,84 @@ function renderNeedMatchError(message: string): void {
 
 function hideNeedMatchAnalysis(): void {
   needMatchViewRevision += 1;
+  resetExchangeComparison();
   needMatchSection.hidden = true;
   needMatchProduct.textContent = "";
   needMatchExplanation.textContent = "";
   needMatchDetails.replaceChildren();
+}
+
+function renderMarketplaceNeedMatch(result: NeedMatchResult, source: TaiwanNeedMatchView["source"], exchange: unknown): void {
+  const target = savedNeed.budgetCurrency;
+  const retailer = typeof exchange === "object" && exchange !== null && "pageUrl" in exchange &&
+    typeof exchange.pageUrl === "string" ? productPageRetailer(exchange.pageUrl) : undefined;
+  if (result.budget?.status !== "unknown" || !isExchangeCurrency(target) ||
+    typeof exchange !== "object" || exchange === null || !("price" in exchange) || typeof exchange.price !== "string" ||
+    !("pageUrl" in exchange) || (retailer !== "amazon" && retailer !== "ebay")) {
+    resetExchangeComparison();
+    renderNeedMatchResult(result, source);
+    return;
+  }
+  const price = parseMarketplacePrice(exchange.price);
+  if (!price || !isExchangeCurrency(price.currency) || price.currency === target) {
+    resetExchangeComparison();
+    renderNeedMatchResult(result, source);
+    return;
+  }
+  const signature = JSON.stringify([activeTaiwanTabId, exchange.pageUrl, "variant" in exchange ? exchange.variant : null,
+    price.priceStr, target, savedNeed.minBudget, savedNeed.maxBudget]);
+  if (exchangeContext?.signature !== signature) {
+    resetExchangeComparison();
+    exchangeContext = { signature, price, target, need: savedNeed, result, source };
+  } else {
+    exchangeContext.result = result;
+    exchangeContext.source = source;
+  }
+  exchangeComparison.hidden = false;
+  renderExchangeResult(exchangeContext);
+}
+
+function resetExchangeComparison(): void {
+  exchangeContext = undefined;
+  exchangeComparison.hidden = true;
+  exchangeCompare.disabled = false;
+  exchangeStatus.textContent = "";
+}
+
+function renderExchangeResult(context: NonNullable<typeof exchangeContext>): void {
+  const converted = context.converted;
+  if (!converted) {
+    renderNeedMatchResult(context.result, context.source);
+    return;
+  }
+  const budget = assessBudget(context.need, converted);
+  if (budget) {
+    const within = budget.status === "matched" ? "在預算內" : "超出預算範圍";
+    budget.explanation = `原標價 ${context.price.priceStr}，換算約 ${converted.priceStr}，${within}。`;
+  }
+  renderNeedMatchResult(summarizeTaiwanNeedMatch({ ...context.result, budget }), context.source);
+}
+
+async function compareWithExchangeRate(): Promise<void> {
+  const context = exchangeContext;
+  if (!context || exchangeCompare.disabled) return;
+  delete context.converted;
+  renderExchangeResult(context);
+  exchangeCompare.disabled = true;
+  exchangeStatus.textContent = "正在查詢最新可用匯率…";
+  try {
+    const quote = await fetchExchangeRate();
+    if (exchangeContext !== context) return;
+    context.converted = convertExchangePrice(context.price, context.target, quote);
+    const updated = new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Taipei" })
+      .format(new Date(quote.updatedAt));
+    exchangeStatus.textContent = `1 USD = ${quote.twdPerUsd} TWD · 央行 ${quote.rateDate} 收盤匯率 · Dehype 更新 ${updated}（台灣時間）`;
+    renderExchangeResult(context);
+  } catch (error) {
+    if (exchangeContext === context) exchangeStatus.textContent = errorMessage(error);
+  } finally {
+    if (exchangeContext === context) exchangeCompare.disabled = false;
+  }
 }
 
 function appendAssessmentRows(title: string, items: NeedMatchItem[]): void {
@@ -745,20 +836,16 @@ function renderPriceComparison(data: PriceComparisonResult): void {
   requiredElement<HTMLElement>("#price-max").textContent = formatPrice(data.max, data.products[0]?.currency);
   const currency = data.products[0]?.currency ?? "unknown currency";
   const matchingCurrency = !data.referenceCurrency || data.referenceCurrency === currency;
-  const userNeed = matchingCurrency ? readSavedNeedForChart() : emptyUserNeed();
-  priceBudgetLabel.textContent = matchingCurrency ? budgetLabel(userNeed, currency) : `商品幣別 ${data.referenceCurrency}，搜尋結果幣別 ${currency}`;
+  priceBudgetLabel.textContent = matchingCurrency ? budgetLabel(savedNeed, currency) : `商品幣別 ${data.referenceCurrency}，搜尋結果幣別 ${currency}`;
   const bins = createPriceBins(data.products.map(({ price }) => price));
-  priceChart.replaceChildren(...createPriceBars(bins, currency, userNeed));
+  priceChart.replaceChildren(...createPriceBars(bins, currency, matchingCurrency ? savedNeed : undefined));
 }
 
-function readSavedNeedForChart(): UserNeed {
-  return { minBudget: parseBudgetValue(minBudgetInput.value), maxBudget: parseBudgetValue(maxBudgetInput.value), mustHave: [], niceToHave: [], exclude: [] };
-}
-
-export function createPriceBars(bins: PriceBin[], currency: string, userNeed?: Pick<UserNeed, "minBudget" | "maxBudget">): HTMLElement[] {
+export function createPriceBars(bins: PriceBin[], currency: string, userNeed?: Pick<UserNeed, "minBudget" | "maxBudget" | "budgetCurrency">): HTMLElement[] {
   const maximumCount = Math.max(...bins.map(({ count }) => count), 1);
   return bins.map((bin) => {
-    const inBudget = isBinInBudget(bin, userNeed?.minBudget ?? null, userNeed?.maxBudget ?? null);
+    const inBudget = userNeed?.budgetCurrency === currency &&
+      isBinInBudget(bin, userNeed.minBudget, userNeed.maxBudget);
     const group = document.createElement("div");
     group.className = `price-bar-group${inBudget ? " in-budget" : ""}`;
     const column = document.createElement("div");
@@ -784,14 +871,11 @@ export function createPriceBars(bins: PriceBin[], currency: string, userNeed?: P
 
 function budgetLabel(userNeed: UserNeed, currency: string): string {
   if (userNeed.minBudget === null && userNeed.maxBudget === null) return "";
+  if (!userNeed.budgetCurrency) return "Choose your saved budget currency to compare prices.";
+  if (userNeed.budgetCurrency !== currency) return `Budget in ${userNeed.budgetCurrency} · listings in ${currency}`;
   const minimum = userNeed.minBudget === null ? "no min" : formatPrice(userNeed.minBudget, currency);
   const maximum = userNeed.maxBudget === null ? "no max" : formatPrice(userNeed.maxBudget, currency);
   return `Budget: ${minimum} - ${maximum}`;
-}
-
-function parseBudgetValue(value: string): number | null {
-  const parsed = Number(value.trim());
-  return value.trim() && Number.isFinite(parsed) ? parsed : null;
 }
 
 function formatPrice(value: number, currency = ""): string {
@@ -848,7 +932,10 @@ function setStatus(message: string, state: StatusState): void {
 }
 
 function budgetInputValue(value: number | null): string { return value === null ? "" : String(value); }
-function budgetSummaryValue(value: number | null): string { return value === null ? "Not set" : String(value); }
+function budgetSummaryValue(value: number | null, currency?: string): string {
+  if (value === null) return "Not set";
+  return currency ? formatPrice(value, currency) : `${value} (choose currency)`;
+}
 function errorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 
 function requiredElement<ElementType extends Element>(selector: string): ElementType {

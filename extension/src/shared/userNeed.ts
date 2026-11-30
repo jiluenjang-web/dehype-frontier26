@@ -1,6 +1,14 @@
 export const USER_NEED_STORAGE_KEY = "userNeed";
 
+export const BUDGET_CURRENCIES = ["TWD", "USD", "CAD", "AUD", "NZD", "EUR", "GBP", "JPY"] as const;
+export type BudgetCurrency = (typeof BUDGET_CURRENCIES)[number];
+
+export function isBudgetCurrency(value: unknown): value is BudgetCurrency {
+  return BUDGET_CURRENCIES.some((currency) => value === currency);
+}
+
 export interface UserNeed {
+  budgetCurrency?: BudgetCurrency;
   minBudget: number | null;
   maxBudget: number | null;
   mustHave: string[];
@@ -29,7 +37,13 @@ export function validateUserNeed(value: unknown): UserNeed {
     throw new Error("Saved user needs are invalid.");
   }
 
+  const budgetCurrency = value.budgetCurrency;
+  if (budgetCurrency !== undefined && !isBudgetCurrency(budgetCurrency)) {
+    throw new Error("Choose a supported budget currency.");
+  }
+
   const userNeed: UserNeed = {
+    ...(budgetCurrency && { budgetCurrency }),
     minBudget: validateBudget(value.minBudget, "Minimum budget"),
     maxBudget: validateBudget(value.maxBudget, "Maximum budget"),
     mustHave: validateList(value.mustHave),

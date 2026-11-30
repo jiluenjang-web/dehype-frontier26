@@ -162,6 +162,54 @@ describe("Dehype side panel", () => {
     expect(element("#settings-view").hidden).toBe(false);
   });
 
+  it.each([
+    ["https://www.amazon.com/dp/B0DPXYBWPD", "USD 30", "TWD", 1000, "984.00", "990.00"],
+    ["https://www.ebay.com/itm/366731036386", "TWD 984", "USD", 31, "30.00", "29.82"],
+  ] as const)("fetches anew for each exchange comparison on %s", async (pageUrl, price, budgetCurrency, maxBudget, first, second) => {
+    pageState.localNeutralization = true;
+    const need = { budgetCurrency, minBudget: null, maxBudget, mustHave: [], niceToHave: [], exclude: [] };
+    storedValues.userNeed = need;
+    const fxResponse = (rate: number, date: string) => Response.json({
+      source: "cbc", rateDate: "2026-11-30", updatedAt: date, twdPerUsd: rate,
+    });
+    const fetchRate = vi.fn()
+      .mockResolvedValueOnce(fxResponse(32.8, "2026-12-01T02:30:00Z"))
+      .mockResolvedValueOnce(fxResponse(33, "2026-12-02T02:30:00Z"))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", fetchRate);
+    tabsSendMessage.mockImplementation(async (_tabId, message) => message.type === "DEHYPE_GET_PAGE_STATE" ? pageState : {
+      type: "DEHYPE_TAIWAN_NEED_MATCH_GET",
+      view: { source: "local", exchange: { pageUrl, price }, result: { productName: "Bottle", status: "unknown", explanation: "Different currencies",
+        budget: { status: "unknown", explanation: "Different currencies" }, mustHave: [], niceToHave: [], exclude: [] } },
+    });
+
+    await import("./main.js");
+    await vi.waitFor(() => expect(element("#status").textContent).toBe("Dehype is ready."));
+    button('[data-view-target="needs"]').click();
+    await vi.waitFor(() => expect(element("#exchange-comparison").hidden).toBe(false));
+    expect(fetchRate).not.toHaveBeenCalled();
+
+    button("#exchange-compare").click();
+    await vi.waitFor(() => expect(element("#exchange-status").textContent).toContain("2026年12月1日"));
+    expect(element('[aria-label="Budget: matched"]').textContent).toContain(first);
+    expect(element("#need-match-details").textContent).toContain(price);
+    expect(element("#exchange-status").textContent).toContain("央行 2026-11-30 收盤匯率");
+    expect(fetchRate).toHaveBeenCalledWith("https://jiluenjang-web.github.io/dehype2.0-redesign/api/usd-twd.json",
+      expect.objectContaining({ cache: "no-store", credentials: "omit" }));
+    expect(fetchRate.mock.calls[0]?.[1]).not.toHaveProperty("headers");
+    expect(chrome.permissions.request).not.toHaveBeenCalled();
+
+    button("#exchange-compare").click();
+    await vi.waitFor(() => expect(element("#exchange-status").textContent).toContain("2026年12月2日"));
+    expect(element('[aria-label="Budget: matched"]').textContent).toContain(second);
+
+    button("#exchange-compare").click();
+    await vi.waitFor(() => expect(element("#exchange-status").textContent).toContain("暫時無法提供匯率"));
+    expect(element('[aria-label="Budget: unknown"]').textContent).toContain("Different currencies");
+    expect(fetchRate).toHaveBeenCalledTimes(3);
+    expect(storedValues.userNeed).toBe(need);
+  });
+
   it("returns home after AI settings are saved", async () => {
     await import("./main.js");
     await vi.waitFor(() => expect(element("#status").textContent).toBe("Dehype is ready."));
@@ -185,12 +233,15 @@ describe("Dehype side panel", () => {
   it("saves, collapses, edits, and resets user needs", async () => {
     await import("./main.js");
     await vi.waitFor(() => expect(element("#status").textContent).toBe("Dehype is ready."));
+    document.querySelector<HTMLSelectElement>("#budget-currency")!.value = "TWD";
     input("#min-budget").value = "100";
     input("#max-budget").value = "500";
     textarea("#must-have").value = "USB-C\nQuiet fan";
     form().dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(element("#summary-section").hidden).toBe(false));
     expect(element("#summary-must-have").textContent).toContain("USB-C");
+    expect(element("#summary-max-budget").textContent).toBe("NT$500");
+    expect(storedValues.userNeed).toMatchObject({ budgetCurrency: "TWD", maxBudget: 500 });
     expect(fieldset().hidden).toBe(true);
     button("#edit-button").click();
     expect(fieldset().hidden).toBe(false);
@@ -214,8 +265,8 @@ describe("Dehype side panel", () => {
     expect(element("#need-match-status").textContent).toBe("Analyzing");
   });
 
-  it("opens price results on their own page and highlights budget bins", async () => {
-    storedValues.userNeed = { minBudget: 3, maxBudget: 8, mustHave: [], niceToHave: [], exclude: [] };
+  it.each(["USD", "TWD"] as const)("highlights USD prices only for a USD budget, with %s saved", async (budgetCurrency) => {
+    storedValues.userNeed = { budgetCurrency, minBudget: 3, maxBudget: 8, mustHave: [], niceToHave: [], exclude: [] };
     await import("./main.js");
     await vi.waitFor(() => expect(element("#status").textContent).toBe("Dehype is ready."));
     button("#compare-prices-button").click();
@@ -240,8 +291,9 @@ describe("Dehype side panel", () => {
     expect(element("#prices-view").hidden).toBe(false);
     expect(element("#home-view").hidden).toBe(true);
     expect(element("#price-median").textContent).toBe("7.00 USD");
-    expect(element("#price-budget-label").textContent).toBe("Budget: 3.00 USD - 8.00 USD");
-    expect(document.querySelectorAll(".price-bar-column.in-budget").length).toBeGreaterThan(0);
+    expect(element("#price-budget-label").textContent).toBe(budgetCurrency === "USD"
+      ? "Budget: 3.00 USD - 8.00 USD" : "Budget in TWD · listings in USD");
+    expect(document.querySelector(".price-bar-column.in-budget") !== null).toBe(budgetCurrency === "USD");
 
     button("#return-to-needs").click();
     expect(element("#home-view").hidden).toBe(false);

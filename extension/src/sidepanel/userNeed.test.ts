@@ -25,6 +25,7 @@ describe("UserNeed", () => {
   it("normalizes budgets and one-item-per-line lists", () => {
     expect(
       parseUserNeedForm({
+        budgetCurrency: "TWD",
         minBudget: " 100 ",
         maxBudget: "500",
         mustHave: "USB-C\n\n  Quiet fan  ",
@@ -32,6 +33,7 @@ describe("UserNeed", () => {
         exclude: "Subscription\nUsed",
       }),
     ).toEqual({
+      budgetCurrency: "TWD",
       minBudget: 100,
       maxBudget: 500,
       mustHave: ["USB-C", "Quiet fan"],
@@ -59,6 +61,7 @@ describe("UserNeed", () => {
       }),
     };
     const userNeed = {
+      budgetCurrency: "USD",
       minBudget: 50,
       maxBudget: 200,
       mustHave: ["USB-C"],
@@ -72,6 +75,14 @@ describe("UserNeed", () => {
       [USER_NEED_STORAGE_KEY]: userNeed,
     });
     await expect(loadUserNeed(storage)).resolves.toEqual(userNeed);
+  });
+
+  it("preserves a legacy amount until the user chooses its currency", async () => {
+    const legacy = { ...emptyUserNeed(), maxBudget: 1000, mustHave: ["USB-C"] };
+    const storage = { get: vi.fn(async () => ({ [USER_NEED_STORAGE_KEY]: legacy })) };
+    await expect(loadUserNeed(storage)).resolves.toEqual(legacy);
+    expect(() => parseUserNeedForm({ ...emptyForm, maxBudget: "1000" })).toThrow("Choose a currency");
+    expect(() => parseUserNeedForm({ ...emptyForm, maxBudget: "1000", budgetCurrency: "XXX" })).toThrow("supported budget currency");
   });
 
   it("returns null when no saved user needs exist", async () => {

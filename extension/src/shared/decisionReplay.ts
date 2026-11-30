@@ -1,3 +1,4 @@
+import type { BudgetCurrency } from "./userNeed";
 import type { ProductInfo } from "./productInfo";
 import { buildDecisionTrace, type DecisionTrace } from "./decisionTrace";
 import type { Retailer } from "./retailers";
@@ -15,6 +16,7 @@ export type DecisionAction =
 
 export interface ReplayIntent {
   budget?: string;
+  budgetCurrency?: BudgetCurrency;
 }
 
 export interface PersuasionRecord {

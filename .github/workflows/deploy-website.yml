@@ -2,6 +2,9 @@ name: Deploy website
 
 on:
   workflow_dispatch:
+  schedule:
+    # Refresh after the Taiwan market closes, with a second run for delayed data.
+    - cron: '17 9,12 * * 1-5'
 
 permissions:
   contents: read
@@ -35,6 +38,9 @@ jobs:
       - name: Build website
         working-directory: website
         run: npm run build
+
+      - name: Fetch public USD/TWD closing rate
+        run: node scripts/publish-exchange-rate.mjs
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

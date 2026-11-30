@@ -35,6 +35,7 @@ const remoteSettings = {
 };
 
 const savedUserNeed = {
+  budgetCurrency: "USD",
   minBudget: 0,
   maxBudget: 100,
   mustHave: ["wireless"],
@@ -193,7 +194,7 @@ describe("background neutralization coordinator", () => {
     }));
 
     await expect(
-      analyzeNeedMatchWithSavedSettings(productValues, {
+      analyzeNeedMatchWithSavedSettings({ ...productValues, currentPrice: "USD 12.99" }, {
         storage: testStorage,
         fetchImpl,
         createAnalysisId: () => "background-analysis-1",

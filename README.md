@@ -66,9 +66,11 @@ Only the readable title and available short description are sent to the saved
 provider. If no applicable rewrite is returned, recognized promotional blocks
 are still hidden locally. **Restore original page** restores any rewritten text
 and hidden blocks so you can inspect offer wording in Promotion check.
-**User Need** compares the displayed product with your saved requirements. On
-the Taiwan sites, the displayed item price is compared
-with your budget in NT dollars. Local matching checks explicitly listed
+**User Need** saves a budget amount and currency together. Choose TWD for a
+Taiwan-dollar budget. If an item uses a different currency, the direct budget
+result stays unknown and the price chart does not highlight a budget range. Saved
+amounts created before currency selection keep their values. Choose their
+currency in User Need before comparing them. Local matching checks explicitly listed
 criteria and leaves missing or ambiguous details as unknown. In **AI settings**
 you can opt in to automatic AI matching on the Taiwan sites for criteria that
 need interpretation. It sends the product title, selected option, available
@@ -104,7 +106,13 @@ sends a replay summary only when Gemini and remote consent are configured.
 optional AI rewriting of available product text, local and optional AI Need
 Match, same-site price comparison, Decision Replay, and Promotion check for
 readable offer wording. Amazon and eBay have their own opt-in for automatic AI
-Need Match. Budgets use the price currency shown on the item. Search results in
+Need Match. With a saved USD or TWD budget, use **換算後比對** if the product
+lists the other currency. Each click reads a shared quote from the Dehype
+website. No account or API key is needed. Dehype shows the Central Bank of
+the Republic of China (Taiwan) closing-rate date and when Dehype last fetched
+the published rate. The original price, budget, and calculation stay on the
+device. If the lookup fails, budget matching remains unknown.
+Search results in
 different currencies are kept apart, and eBay comparisons use fixed-price
 listings. Auction bids, shipping estimates, account and checkout pages stay
 outside these comparisons. The eBay AI neutralization option can also read
@@ -114,6 +122,12 @@ It skips seller contact, purchase and shipping terms. When the listing has no
 readable product description, Neutralize shows a separately labeled summary
 from its visible item specifics. Restore removes that summary and restores
 rewritten description text.
+
+The website's `Deploy website` GitHub Actions workflow refreshes
+`api/usd-twd.json` after the Taiwan market close on weekdays. In the GitHub
+repository's Pages settings, select **GitHub Actions** as the source and
+run the workflow once for the initial publication. The exchange-rate source
+is the [CBC open-data dataset](https://data.gov.tw/dataset/7232).
 The additional content-script paths are product and search routes on the US
 sites and the official eBay item-description frame. Product URLs in replay drop tracking parameters and search tabs run
 only when comparison is requested. No separate retailer API permissions are

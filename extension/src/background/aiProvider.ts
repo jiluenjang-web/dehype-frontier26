@@ -9,6 +9,7 @@ import {
   type AiSettingsRemote,
 } from "../shared/aiSettings.js";
 import {
+  assessBudget,
   NEED_MATCH_STATUSES,
   type NeedMatchAssessment,
   type NeedMatchItem,
@@ -18,6 +19,7 @@ import {
 import {
   validateUserNeed,
 } from "../shared/userNeed.js";
+import { parseMarketplacePrice } from "../shared/priceComparison.js";
 import { parsePromotionCandidates, promotionPromptInput, PROMOTION_PROMPT, type AuditLine } from "../shared/promotionAudit.js";
 
 const PRODUCT_FIELDS: ReadonlySet<string> = new Set(PRODUCT_INFO_FIELDS);
@@ -109,7 +111,7 @@ export async function analyzeNeedMatch({
     "Return this exact JSON shape:",
     '{"explanation":"neutral overall explanation","budget":{"status":"matched|mismatched|unknown","explanation":"..."}|null,"mustHave":[{"status":"matched|mismatched|unknown","explanation":"..."}],"niceToHave":[{"status":"matched|mismatched|unknown","explanation":"..."}],"exclude":[{"status":"matched|mismatched|unknown","explanation":"..."}]}',
     "Each array must have exactly one item for each input requirement, in the same order.",
-    "Budget must be null only when both budget values are null.",
+    "Budget must be null only when both budget values are null. The extension checks budget locally, so give it unknown status and exclude it from your overall explanation.",
     JSON.stringify({ productInfo: values, userNeed }, null, 2),
   ].join("\n\n");
   const responseText = await requestProviderText(
@@ -192,11 +194,10 @@ export function parseNeedMatchResult(
   }
 
   const hasBudget = userNeed.minBudget !== null || userNeed.maxBudget !== null;
-  const budget = hasBudget
-    ? parseAssessment(parsed.budget)
-    : parsed.budget === null
-      ? null
-      : malformedNeedMatch();
+  if (hasBudget) parseAssessment(parsed.budget);
+  else if (parsed.budget !== null) malformedNeedMatch();
+  const price = originalValues.currentPrice ? parseMarketplacePrice(originalValues.currentPrice) : undefined;
+  const budget = assessBudget(userNeed, price);
   const mustHave = parseItems(parsed.mustHave, userNeed.mustHave);
   const niceToHave = parseItems(parsed.niceToHave, userNeed.niceToHave);
   const exclude = parseItems(parsed.exclude, userNeed.exclude);
@@ -209,7 +210,7 @@ export function parseNeedMatchResult(
   return {
     productName: originalValues.name ?? "Unknown product",
     status: calculateOverallStatus(hardAssessments),
-    explanation: parsed.explanation.trim(),
+    explanation: budget && budget.status !== "matched" ? budget.explanation : parsed.explanation.trim(),
     budget,
     mustHave,
     niceToHave,

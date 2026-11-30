@@ -434,7 +434,10 @@ async function analyzeTaiwanProductNeedMatch(pageUrl: string, retailer: Retailer
   const signature = JSON.stringify({ pageUrl, facts, need });
   if (taiwanNeedMatch?.signature === signature) return false;
   const result = evaluateTaiwanNeedMatch(facts, need);
-  const entry = { pageUrl, signature, view: { result, source: "local" } as TaiwanNeedMatchView };
+  const exchange = isUsRetailer(retailer) && facts.price
+    ? { price: facts.price, pageUrl, ...(variant && { variant }) } : undefined;
+  const view: TaiwanNeedMatchView = { result, source: "local", ...(exchange && { exchange }) };
+  const entry = { pageUrl, signature, view };
   taiwanNeedMatch = entry;
   notifyTaiwanNeedMatchUpdated();
   if (need.mustHave.length + need.niceToHave.length + need.exclude.length > 0) {
@@ -445,7 +448,7 @@ async function analyzeTaiwanProductNeedMatch(pageUrl: string, retailer: Retailer
       });
       if (!response || taiwanNeedMatch !== entry || revision !== taiwanNeedMatchRevision || pageUrl !== window.location.href) return true;
       const model = validateNeedMatchResult(response);
-      entry.view = { source: "model", result: applyTaiwanNeedMatchModel(result, model) };
+      entry.view = { ...view, source: "model", result: applyTaiwanNeedMatchModel(result, model) };
       notifyTaiwanNeedMatchUpdated();
     } catch {
       // The on-device result is already available if the provider fails.
