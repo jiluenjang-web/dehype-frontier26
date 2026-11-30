@@ -29,6 +29,34 @@ features. This entry adds the promotion snapshot, evidence checks, optional AI
 classification, side panel, and bundled demo cases. Original project credits
 and license are retained below.
 
+### Taiwan retailer promotion checks
+
+In the extension's **Promotion check**, select **目前的商品頁** on a Taiwan
+Shopee, momo or PChome 24h product detail page. The check shows the product name,
+selected variant and page price when available, along with visible offer terms.
+It distinguishes Shopee coupons and coins, momo item and store coupons and
+point rewards, and PChome card registration and P-coin offers. The page wording
+is shown with any detected minimum, cap, expiry and requirements. Eligibility
+stays unknown when account, cart, or checkout conditions cannot be established.
+On Shopee, click a seller voucher amount to open the voucher list before running
+the check. While the list is visible, Dehype reads each voucher's own minimum
+and terms. Vouchers with the same discount can have different minimums.
+
+If the wording is on an activity page, requires login, or does not appear in the
+check, select **貼上蝦皮條款**, **貼上 momo 條款** or **貼上 PChome 24h 條款**.
+Paste one offer and its conditions per line. The extension checks this text on
+the device and marks it as user-supplied wording in the results and report.
+
+The side panel and downloadable text report keep current item discounts,
+shipping discounts, and later rewards in separate sections. Each offer
+includes its page wording, the selected variant if known, and where to
+verify outstanding requirements.
+
+Chrome loads the reader on supported product URL patterns for Shopee, momo and
+PChome 24h. It reads the visible product summary locally when requested. Account,
+activity, and checkout pages are outside automatic reading. The other shopping
+tools remain Temu features.
+
 ### Run the demo
 
 1. Install Node.js 22 (22.22.2 or later), run `npm ci` and `npm run build`.

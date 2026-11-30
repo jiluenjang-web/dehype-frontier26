@@ -1,4 +1,7 @@
 import { TemuProductAdapter } from "../adapters/temuProductAdapter.js";
+import { parseTaiwanOffer } from "../adapters/taiwanOfferWording";
+import { isTaiwanRetailer, MAX_STRUCTURED_OFFERS, taiwanRetailers, type TaiwanRetailer } from "../shared/structuredOffers";
+import { renderTaiwanResults, taiwanReportNote } from "./taiwanPromotionResults";
 import {
   AUDIT_AI_REQUEST, AUDIT_REQUEST, COUPON_REVIEWER_SAMPLE, auditPromotions, isAuditSnapshot,
   parsePromotionCandidates, readPastedPromotion, type AuditResult, type AuditSnapshot, type AuditStatus,
@@ -62,32 +65,39 @@ export function bindPromotionAudit(reviewerComparison?: ReviewerComparison): voi
   const exampleControls = document.querySelector<HTMLElement>("#audit-example-controls");
   const download = document.querySelector<HTMLButtonElement>("#audit-download");
   if (!button || !source || !ai || !status || !results) return;
+  let reportPlatform: TaiwanRetailer | undefined;
 
   const clearResults = () => {
+    reportPlatform = undefined;
     status.textContent = "";
     results.replaceChildren();
-    if (download) download.hidden = true;
+    if (download) {
+      download.hidden = true;
+      download.textContent = "Download report (.txt)";
+    }
   };
   download?.addEventListener("click", () => {
     if (download.hidden) return;
-    const report = ["Dehype · Promotion check", status.textContent,
-      "Checkout eligibility and historical prices are outside this check.",
-      ...Array.from(results.children, (card) =>
-        Array.from(card.querySelectorAll("p, h2, h3, dt, dd, li"), (node) => node.textContent).join("\n")),
+    const headers = reportPlatform ? [`Dehype · ${taiwanRetailers[reportPlatform]}優惠檢查`, status.textContent]
+      : ["Dehype · Promotion check", status.textContent, "Checkout eligibility and historical prices are outside this check."];
+    const report = [...headers,
+      ...Array.from(results.children, (entry) => reportPlatform
+        ? Array.from(entry.children, (child) => child.matches("article") ? reportCardText(child) : child.textContent).join("\n\n")
+        : reportCardText(entry)),
     ].join("\n\n");
     const url = URL.createObjectURL(new Blob([report], { type: "text/plain;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "dehype-promotion-check.txt";
+    link.download = reportPlatform ? `dehype-${reportPlatform}-promotion-check.txt` : "dehype-promotion-check.txt";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });
   source.addEventListener("change", () => {
-    if (pasteControls) pasteControls.hidden = source.value !== "paste";
+    if (pasteControls) pasteControls.hidden = source.value !== "paste" && !pastedRetailer(source.value);
     if (exampleControls) exampleControls.hidden = source.value !== "nuancedCoupon";
     if (example) example.checked = false;
     ai.checked = false;
-    ai.disabled = false;
+    ai.disabled = Boolean(pastedRetailer(source.value));
     clearResults();
   });
   example?.addEventListener("change", () => {
@@ -106,11 +116,33 @@ export function bindPromotionAudit(reviewerComparison?: ReviewerComparison): voi
     ai.checked = false;
     try {
       const mode = source.value;
+      const pastedPlatform = pastedRetailer(mode);
       const useExample = mode === "nuancedCoupon" && example?.checked === true;
       if (useExample && reviewerComparison) status.textContent = reviewerComparison.pending;
-      const sample = mode !== "live" && mode !== "paste";
+      const sample = mode !== "live" && mode !== "paste" && !pastedPlatform;
       const snapshot = mode === "live" ? await readActivePromotionPage()
+        : pastedPlatform ? readPastedTaiwanOffers(pasted?.value ?? "", pastedPlatform)
         : mode === "paste" ? readPastedPromotion(pasted?.value ?? "") : samplePromotionPage(mode);
+      if (snapshot.preview) {
+        const platform = snapshot.preview.platform;
+        const retailer = taiwanRetailers[platform];
+        const variant = snapshot.variant ?? "規格未確認";
+        const price = snapshot.preview.price ? `頁面顯示價 ${snapshot.preview.price}` : "頁面價格未確認";
+        const offers = snapshot.preview.offers ?? [];
+        const summary = offers.length ? `讀到 ${offers.length} 筆優惠。${taiwanReportNote}`
+          : pastedPlatform ? "貼上的文字未辨識出優惠。請把優惠名稱和條款放在同一行。"
+          : "商品頁未讀到可整理的優惠。請在活動頁開啟使用規則，並在側欄選擇貼上該平台條款。";
+        const context = pastedPlatform ? `${retailer} · 手動貼上條款 · 商品與規格未核對`
+          : `${retailer}商品預覽 · ${snapshot.product} · ${variant} · ${price}`;
+        status.textContent = `${context}。 ${summary}`;
+        results.append(...renderTaiwanResults(offers, platform, snapshot.variant, Boolean(pastedPlatform)));
+        reportPlatform = offers.length ? platform : undefined;
+        if (download && reportPlatform) {
+          download.hidden = false;
+          download.textContent = `下載${retailer}優惠報告 (.txt)`;
+        }
+        return;
+      }
       const hasClaims = snapshot.lines.some((row) => row.role === "claim");
       const classifications = useExample ? parsePromotionCandidates(
         reviewerComparison ? await reviewerComparison.load().catch(() => null) : exampleResponse,
@@ -138,11 +170,31 @@ export function bindPromotionAudit(reviewerComparison?: ReviewerComparison): voi
       status.textContent = error instanceof Error ? error.message : "Try checking the product page again.";
     } finally {
       button.disabled = source.disabled = false;
-      ai.disabled = source.value === "nuancedCoupon" && example?.checked === true;
+      ai.disabled = Boolean(pastedRetailer(source.value)) || (source.value === "nuancedCoupon" && example?.checked === true);
       if (example) example.disabled = false;
       if (pasted) pasted.disabled = false;
     }
   });
+}
+
+function pastedRetailer(mode: string): TaiwanRetailer | undefined {
+  const retailer = mode.startsWith("paste-") ? mode.slice(6) : undefined;
+  return isTaiwanRetailer(retailer) ? retailer : undefined;
+}
+
+function readPastedTaiwanOffers(text: string, platform: TaiwanRetailer): AuditSnapshot {
+  const { lines } = readPastedPromotion(text);
+  if (lines.length > MAX_STRUCTURED_OFFERS) throw new Error(`一次最多可貼上 ${MAX_STRUCTURED_OFFERS} 行優惠條款。`);
+  const unique = new Set(lines.map(({ text: wording }) => wording));
+  const offers = Array.from(unique).flatMap((wording) => {
+    const offer = parseTaiwanOffer(wording, platform);
+    return offer ? [offer] : [];
+  });
+  return { product: "貼上條款", lines: [], preview: { platform, offers } };
+}
+
+function reportCardText(card: Element): string {
+  return Array.from(card.querySelectorAll("p, h2, h3, dt, dd, li"), (node) => node.textContent).join("\n");
 }
 
 async function classify(snapshot: AuditSnapshot) {
@@ -157,12 +209,12 @@ async function classify(snapshot: AuditSnapshot) {
 
 async function readActivePromotionPage(): Promise<AuditSnapshot> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab?.id === undefined) throw new Error("Open a Temu product page or select a sample.");
+  if (tab?.id === undefined) throw new Error("請開啟支援的商品頁，或在側欄選擇貼上條款。");
   let response: unknown;
   try {
     response = await chrome.tabs.sendMessage(tab.id, { type: AUDIT_REQUEST });
   } catch {
-    throw new Error("Open a Temu product page or refresh it after installing Dehype.");
+    throw new Error("請開啟 Temu、蝦皮、momo 或 PChome 24h 商品頁並重新整理，也可直接貼上活動條款。");
   }
   if (typeof response === "object" && response !== null && "type" in response && response.type === AUDIT_REQUEST) {
     if ("snapshot" in response && isAuditSnapshot(response.snapshot)) return response.snapshot;

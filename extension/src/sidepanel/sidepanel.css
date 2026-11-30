@@ -109,6 +109,22 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible { o
   gap: 0.5rem;
 }
 
+.audit-offer-group {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.audit-offer-group > h2 {
+  font-size: 1rem;
+}
+
+.audit-offer-group .audit-next ul {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding-inline-start: 1.2rem;
+}
+
 .audit-terms { display:grid; grid-template-columns:minmax(6.5rem, 1fr) 2fr; gap:.45rem .65rem; margin:0; }
 .audit-terms dt { font-weight:600; }
 .audit-terms dd { margin:0; }

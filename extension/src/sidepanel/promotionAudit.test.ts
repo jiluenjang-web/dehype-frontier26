@@ -258,6 +258,127 @@ describe("promotion check", () => {
     expect(sendRemote).not.toHaveBeenCalled();
   });
 
+  test("shows a Shopee preview without running AI or making an offer report", async () => {
+    mountPanel();
+    const snapshot = { product: "環保杯", lines: [], preview: { platform: "shopee" } };
+    const sendMessage = vi.fn().mockResolvedValue({ type: AUDIT_REQUEST, snapshot });
+    const sendRemote = vi.fn();
+    vi.stubGlobal("chrome", {
+      tabs: { query: vi.fn().mockResolvedValue([{ id: 7 }]), sendMessage },
+      runtime: { sendMessage: sendRemote },
+    });
+    bindPromotionAudit();
+    document.querySelector<HTMLInputElement>("#audit-ai")!.checked = true;
+    document.querySelector<HTMLButtonElement>("#audit-run")!.click();
+    await vi.waitFor(() => expect(document.querySelector("#audit-status")?.textContent)
+      .toContain("蝦皮商品預覽 · 環保杯 · 規格未確認 · 頁面價格未確認"));
+    expect(document.querySelector("#audit-results")?.textContent).toBe("");
+    expect(document.querySelector<HTMLButtonElement>("#audit-download")?.hidden).toBe(true);
+    expect(sendRemote).not.toHaveBeenCalled();
+  });
+
+  test("groups Shopee benefits and exports the wording, eligibility and next checks", async () => {
+    mountPanel();
+    const snapshot = { product: "環保杯", variant: "藍色", lines: [], preview: { platform: "shopee", offers: [
+      { kind: "reward", issuer: "unknown", scope: "unknown", evidence: "10% 蝦幣回饋",
+        benefit: { unit: "percent", value: 10 }, requirements: ["register"] },
+      { kind: "instant-discount", issuer: "seller", scope: "seller", evidence: "賣場優惠券 滿$399 折$30",
+        benefit: { unit: "TWD", value: 30 }, minimumTwd: 399, requirements: ["claim", "account"] },
+      { kind: "shipping-discount", issuer: "unknown", scope: "order", evidence: "運費抵用券 限店到店",
+        requirements: ["shipping-method"] },
+    ] } };
+    const sendMessage = vi.fn().mockResolvedValue({ type: AUDIT_REQUEST, snapshot });
+    vi.stubGlobal("chrome", { tabs: { query: vi.fn().mockResolvedValue([{ id: 7 }]), sendMessage } });
+    bindPromotionAudit();
+    document.querySelector<HTMLButtonElement>("#audit-run")!.click();
+    await vi.waitFor(() => expect(document.querySelectorAll("#audit-results article")).toHaveLength(3));
+    const groupHeadings = Array.from(document.querySelectorAll("#audit-results section > h2"), (heading) => heading.textContent);
+    expect(groupHeadings).toEqual(["本次商品折抵", "本次運費折抵", "事後回饋"]);
+    const [discount, shipping, reward] = document.querySelectorAll("#audit-results article");
+    expect(discount?.textContent).toContain("規格適用狀態：資料不足");
+    expect(discount?.textContent).toContain("藍色");
+    expect(discount?.textContent).toContain("單一賣場適用商品");
+    expect(discount?.textContent).toContain("登入後的優惠券詳情");
+    expect(shipping?.textContent).toContain("結帳的配送選項");
+    expect(reward?.textContent).toContain("登記期限");
+
+    const download = document.querySelector<HTMLButtonElement>("#audit-download")!;
+    expect(download.hidden).toBe(false);
+    const createObjectURL = vi.fn().mockReturnValue("blob:shopee-report");
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL: vi.fn() }));
+    let filename = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      filename = this.download;
+    });
+    download.click();
+    const report = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsText(createObjectURL.mock.calls[0]![0] as Blob);
+    });
+    expect(filename).toBe("dehype-shopee-promotion-check.txt");
+    expect(report).toContain("所選規格\n藍色");
+    expect(report).toContain("低消門檻\nNT$399");
+    expect(report).toContain("頁面原文\n賣場優惠券 滿$399 折$30");
+    expect(report).toContain("10% 蝦幣回饋");
+    expect(report).toContain("事後回饋不計入本次折抵");
+    expect(report.indexOf("本次運費折抵")).toBeLessThan(report.indexOf("\n\n事後回饋\n\n"));
+
+    const source = document.querySelector<HTMLSelectElement>("#audit-source")!;
+    source.value = "shipping";
+    source.dispatchEvent(new Event("change"));
+    expect(download.hidden).toBe(true);
+    expect(document.querySelector("#audit-results")?.textContent).toBe("");
+  });
+
+  test.each([
+    ["shopee", "賣場優惠券 滿$500折$50", "本次商品折抵"],
+    ["momo", "滿$500登記送30mo幣 排除特價商品 不可與其他優惠併用", "30 mo幣"],
+    ["pchome", "指定信用卡單筆滿$999登錄送100P幣", "100 P幣"],
+  ])("reads pasted %s conditions without contacting the active tab or AI", (platform, wording, expected) => {
+    mountPanel();
+    const sendMessage = vi.fn();
+    vi.stubGlobal("chrome", { tabs: { sendMessage }, runtime: { sendMessage } });
+    bindPromotionAudit();
+    const source = document.querySelector<HTMLSelectElement>("#audit-source")!;
+    source.value = `paste-${platform}`;
+    source.dispatchEvent(new Event("change"));
+    expect(document.querySelector<HTMLElement>("#audit-paste")?.hidden).toBe(false);
+    expect(document.querySelector<HTMLInputElement>("#audit-ai")?.disabled).toBe(true);
+    document.querySelector<HTMLTextAreaElement>("#audit-paste-text")!.value = wording;
+    document.querySelector<HTMLButtonElement>("#audit-run")!.click();
+    const results = document.querySelector("#audit-results")?.textContent;
+    expect(results).toContain(expected);
+    expect(results).toContain("貼上條款原文");
+    expect(results).toContain("資料不足");
+    expect(document.querySelector("#audit-status")?.textContent).toContain("商品與規格未核對");
+    expect(document.querySelector<HTMLButtonElement>("#audit-download")?.hidden).toBe(false);
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  test("reports a live item-specific coupon exclusion without applying it to pasted text", async () => {
+    mountPanel();
+    const evidence = "特惠商品，不適用折價券";
+    const snapshot = { product: "寵物餐盒", lines: [], preview: { platform: "momo", offers: [
+      { kind: "instant-discount", issuer: "unknown", scope: "item", evidence, itemExcluded: true, requirements: ["excluded-items"] },
+    ] } };
+    vi.stubGlobal("chrome", { tabs: {
+      query: vi.fn().mockResolvedValue([{ id: 7 }]),
+      sendMessage: vi.fn().mockResolvedValue({ type: AUDIT_REQUEST, snapshot }),
+    } });
+    bindPromotionAudit();
+    const run = document.querySelector<HTMLButtonElement>("#audit-run")!;
+    run.click();
+    await vi.waitFor(() => expect(document.querySelector(".audit-verdict")?.textContent).toContain("不符合條件"));
+    const source = document.querySelector<HTMLSelectElement>("#audit-source")!;
+    source.value = "paste-momo";
+    source.dispatchEvent(new Event("change"));
+    document.querySelector<HTMLTextAreaElement>("#audit-paste-text")!.value = evidence;
+    run.click();
+    expect(document.querySelector(".audit-verdict")?.textContent).toContain("資料不足");
+  });
+
   test("compares and exports the public shipping wording after a validated provider response", async () => {
     mountPanel();
     const wording = "Standard: $2.99 or FREE (orders >= $30.00), Fastest delivery in 4 days";
@@ -379,6 +500,8 @@ describe("promotion check", () => {
 function mountPanel(): void {
   document.body.innerHTML = '<select id="audit-source"><option value="live">Live</option>' +
     '<option value="shipping">Shipping</option><option value="paste">Paste</option>' +
+    '<option value="paste-shopee">Shopee</option><option value="paste-momo">momo</option>' +
+    '<option value="paste-pchome">PChome</option>' +
     '<option value="nuancedCoupon">Coupon eligibility wording</option></select><input type="checkbox" id="audit-ai">' +
     '<label id="audit-example-controls" hidden><input type="checkbox" id="audit-example"></label>' +
     '<div id="audit-paste" hidden><textarea id="audit-paste-text"></textarea></div>' +

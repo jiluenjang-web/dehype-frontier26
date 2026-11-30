@@ -23,7 +23,18 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://temu.com/*", "https://*.temu.com/*"],
+      "matches": [
+        "https://temu.com/*",
+        "https://*.temu.com/*",
+        "https://shopee.tw/product/*",
+        "https://shopee.tw/*-i.*",
+        "https://www.shopee.tw/product/*",
+        "https://www.shopee.tw/*-i.*",
+        "https://www.momoshop.com.tw/goods/GoodsDetail.jsp*",
+        "https://www.momoshop.com.tw/product/*",
+        "https://m.momoshop.com.tw/goods.momo*",
+        "https://24h.pchome.com.tw/prod/*"
+      ],
       "js": ["src/content/index.ts"]
     }
   ]

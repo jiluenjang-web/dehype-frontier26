@@ -1,4 +1,5 @@
 import { parsePrice } from "./priceComparison.js";
+import { isStructuredOffers, isTaiwanRetailer, type StructuredOffer, type TaiwanRetailer } from "./structuredOffers";
 
 export const AUDIT_REQUEST = "DEHYPE_GET_PROMOTION_SNAPSHOT";
 export const AUDIT_AI_REQUEST = "DEHYPE_CLASSIFY_PROMOTIONS";
@@ -11,7 +12,13 @@ export type PromotionKind = typeof promotionKinds[number];
 export type AuditStatus = "supported" | "conditional" | "insufficient";
 export type AuditLine = { role: "claim" | "detail"; text: string };
 export type VariantPrices = { reference: string; current: string };
-export type AuditSnapshot = { product: string; variant?: string; lines: AuditLine[]; prices?: VariantPrices };
+export type AuditSnapshot = {
+  product: string;
+  variant?: string;
+  lines: AuditLine[];
+  prices?: VariantPrices;
+  preview?: { platform: TaiwanRetailer; price?: string; offers?: StructuredOffer[] };
+};
 const termKinds = ["variant", "minimumSpend", "customerEligibility", "unclassified"] as const;
 type OfferTerm = { field: typeof termKinds[number]; quote: string };
 export type PromotionCandidate = { line: number; kind: PromotionKind; terms?: OfferTerm[] };
@@ -68,7 +75,15 @@ export function isAuditSnapshot(value: unknown): value is AuditSnapshot {
     "product" in value && typeof value.product === "string" &&
     (!("variant" in value) || value.variant === undefined || typeof value.variant === "string") &&
     "lines" in value && isAuditLines(value.lines) &&
-    (!("prices" in value) || isVariantPrices(value.prices));
+    (!("prices" in value) || isVariantPrices(value.prices)) &&
+    (!("preview" in value) || isProductPreview(value.preview));
+}
+
+function isProductPreview(value: unknown): value is NonNullable<AuditSnapshot["preview"]> {
+  return typeof value === "object" && value !== null &&
+    "platform" in value && isTaiwanRetailer(value.platform) &&
+    (!("price" in value) || (typeof value.price === "string" && value.price.length <= 50)) &&
+    (!("offers" in value) || isStructuredOffers(value.offers));
 }
 
 function isVariantPrices(value: unknown): value is VariantPrices {

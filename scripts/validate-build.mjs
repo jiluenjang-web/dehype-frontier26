@@ -12,6 +12,16 @@ const builtManifest = JSON.parse(
 
 const requiredPermissions = ["activeTab", "scripting", "storage", "sidePanel"];
 const temuHosts = ["https://temu.com/*", "https://*.temu.com/*"];
+const shopeeProductMatches = ["shopee.tw", "www.shopee.tw"].flatMap((host) =>
+  [`https://${host}/product/*`, `https://${host}/*-i.*`],
+);
+const supportedContentMatches = [
+  ...temuHosts, ...shopeeProductMatches,
+  "https://www.momoshop.com.tw/goods/GoodsDetail.jsp*",
+  "https://www.momoshop.com.tw/product/*",
+  "https://m.momoshop.com.tw/goods.momo*",
+  "https://24h.pchome.com.tw/prod/*",
+];
 const providerHosts = [
   "https://api.openai.com/*",
   "https://generativelanguage.googleapis.com/*",
@@ -53,10 +63,10 @@ for (const manifest of [sourceManifest, builtManifest]) {
   );
   if (
     !matches?.length ||
-    matches.includes("<all_urls>") ||
-    matches.some((match) => !temuHosts.includes(match))
+    supportedContentMatches.some((match) => !matches.includes(match)) ||
+    matches.some((match) => !supportedContentMatches.includes(match))
   ) {
-    throw new Error("Content scripts must be limited to supported Temu origins.");
+    throw new Error("Content scripts must match supported retailer product paths and Temu origins only.");
   }
 }
 

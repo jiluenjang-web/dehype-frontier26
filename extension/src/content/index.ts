@@ -1,4 +1,4 @@
-import { TemuProductAdapter } from "../adapters/temuProductAdapter";
+import { isTaiwanRetailOrigin, readPromotionPage, temuProductAdapter as productAdapter } from "../adapters/promotionPageAdapters";
 import { AUDIT_REQUEST, type AuditSnapshot } from "../shared/promotionAudit";
 import { TemuSearchAdapter } from "../adapters/temuSearchAdapter";
 import {
@@ -36,7 +36,6 @@ import {
 } from "../shared/priceComparison";
 import { DecisionReplayRecorder } from "./decisionReplayRecorder";
 
-const productAdapter = new TemuProductAdapter();
 const searchAdapter = new TemuSearchAdapter();
 const SEARCH_STATE_KEY = "dehype-price-search-state";
 const decisionReplayRecorder = new DecisionReplayRecorder({
@@ -244,7 +243,7 @@ export function handleContentMessage(
   if (typeof message === "object" && message !== null && "type" in message && message.type === AUDIT_REQUEST) {
     try {
       if (activeRebuild?.targetsAreConnected()) throw new Error("Restore the original page before checking promotion wording.");
-      sendResponse({ type: AUDIT_REQUEST, snapshot: productAdapter.extractPromotionSnapshot(document, window.location.href) });
+      sendResponse({ type: AUDIT_REQUEST, snapshot: readPromotionPage(document, window.location.href) });
     } catch (error) {
       sendResponse({ type: AUDIT_REQUEST, snapshot: null, message: error instanceof Error ? error.message : "Unable to read page offers." });
     }
@@ -256,11 +255,12 @@ export function handleContentMessage(
     sendResponse({
       type: "DEHYPE_PAGE_STATE_RESULT",
       neutralized: Boolean(activeResponse && activeRebuild?.targetsAreConnected()),
-      priceComparisonActive: sessionStorage.getItem(SEARCH_STATE_KEY) !== null,
+      priceComparisonActive: !isTaiwanRetailOrigin(window.location.href) && sessionStorage.getItem(SEARCH_STATE_KEY) !== null,
       supportedProduct: productAdapter.isSupportedPage(window.location.href),
     });
     return false;
   }
+  if (isTaiwanRetailOrigin(window.location.href)) return false;
 
   if (message.type === "DEHYPE_RETURN_FROM_SEARCH") {
     returnFromSearch();
@@ -658,14 +658,11 @@ if (
   !window.__dehypeContentScriptInitialized
 ) {
   window.__dehypeContentScriptInitialized = true;
-  window.__dehypeStopDecisionReplayRecorder?.();
-  decisionReplayRecorder.start();
-  window.__dehypeStopDecisionReplayRecorder = () =>
-    decisionReplayRecorder.stop();
+  const promotionOnly = isTaiwanRetailOrigin(window.location.href);
   chrome.runtime.onMessage.addListener(
     (message: unknown, _sender, sendResponse): boolean => {
       if (
-        typeof message === "object" &&
+        !promotionOnly && typeof message === "object" &&
         message !== null &&
         "type" in message &&
         message.type === "DEHYPE_REPLAY_STOP_VIEW"
@@ -681,8 +678,14 @@ if (
       return handleContentMessage(message, sendResponse);
     },
   );
-  startNeedMatchAutomation();
-  void resumeDomSearch();
+  if (!promotionOnly) {
+    window.__dehypeStopDecisionReplayRecorder?.();
+    decisionReplayRecorder.start();
+    window.__dehypeStopDecisionReplayRecorder = () =>
+      decisionReplayRecorder.stop();
+    startNeedMatchAutomation();
+    void resumeDomSearch();
+  }
 }
 
 declare global {

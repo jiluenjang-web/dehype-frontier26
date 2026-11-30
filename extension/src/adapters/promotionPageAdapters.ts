@@ -1,0 +1,34 @@
+import type { AuditSnapshot } from "../shared/promotionAudit";
+import { extractShopeeProductPreview, isShopeeOrigin, isShopeeProductPage } from "./shopeeProductAdapter";
+import { extractMomoProductPreview, isMomoOrigin, isMomoProductPage } from "./momoProductAdapter";
+import { extractPchomeProductPreview, isPchomeOrigin, isPchomeProductPage } from "./pchomeProductAdapter";
+import { parseTaiwanProductUrl } from "./taiwanProductReader";
+import { TemuProductAdapter } from "./temuProductAdapter";
+
+interface PromotionPageAdapter {
+  isSupportedPage(url: string): boolean;
+  extractPromotionSnapshot(document: Document, url: string): AuditSnapshot;
+}
+
+export const temuProductAdapter = new TemuProductAdapter();
+
+const adapters: PromotionPageAdapter[] = [
+  temuProductAdapter,
+  {
+    isSupportedPage: isShopeeProductPage,
+    extractPromotionSnapshot: extractShopeeProductPreview,
+  },
+  { isSupportedPage: isMomoProductPage, extractPromotionSnapshot: extractMomoProductPreview },
+  { isSupportedPage: isPchomeProductPage, extractPromotionSnapshot: extractPchomeProductPreview },
+];
+
+export function isTaiwanRetailOrigin(pageUrl: string): boolean {
+  const url = parseTaiwanProductUrl(pageUrl);
+  return url !== null && (isShopeeOrigin(url) || isMomoOrigin(url) || isPchomeOrigin(url));
+}
+
+export function readPromotionPage(document: Document, url: string): AuditSnapshot {
+  const adapter = adapters.find((candidate) => candidate.isSupportedPage(url));
+  if (!adapter) throw new Error("請開啟 Temu、蝦皮、momo 或 PChome 24h 商品頁，或在側欄貼上優惠條款。");
+  return adapter.extractPromotionSnapshot(document, url);
+}
