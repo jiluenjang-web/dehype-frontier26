@@ -1,350 +1,150 @@
-# Dehype2.0 for AI OpenBuild
+# Dehype 2.0 Redesign
 
-## AI OpenBuild edition
+Dehype 是一款 Chrome 擴充功能。它弱化商品頁上的倒數、促銷標記和催購文案，讓使用者保留原本的瀏覽與購買流程，同時查清優惠、比較價格、核對預算，並回顧自己的選購過程。
 
-The OpenBuild edition adds a local-versus-AI verdict comparison and downloadable
-promotion reports. The hosted reviewer can replay a recorded response from a
-real on-device Qwen run on the **Coupon eligibility wording** sample. See the
-submission notes for running the same sample with Qwen locally. The Chrome
-extension can also use your configured remote provider after you opt in.
+Redesign 延續原團隊為 Temu 建立的四項核心功能，將支援範圍擴大到 **蝦皮購物、momo 購物網、PChome 24h、Amazon.com 和 eBay.com**。Amazon 與 eBay 的美元、台幣預算也可使用公開匯率換算，無須申請金鑰。
 
-[Try the reviewer](https://dehype2-openbuild-demo.jiluen-jang.chatgpt.site/) ·
-[Watch live Qwen inference (38 seconds)](https://youtu.be/8PoRr2P4Q3k) ·
-[Watch the full project walkthrough](https://youtu.be/bW91XzIA8k0)
+## 原版團隊與分工
 
-See [AI OpenBuild submission notes](docs/ai-openbuild-submission.md) for the
-original Dehype baseline, work reused from SLAY HACKS, and the OpenBuild changes.
+以下為原始 Dehype 的團隊分工，依[原始專案基線 `10cec2f`](https://github.com/ilsao/Dehype/commit/10cec2fe402eac25027ee9dd1224d6e57294c066)與原版署名整理。
 
-## SLAY HACKS entry · Promotion check
+| 成員 | 在原始版本負責的工作 |
+| --- | --- |
+| 羅晨恩 | 總工程師，負責 CI/CD、產品需求、架構設計、使用者流程及整合規劃。 |
+| 鄭宇勛 | 串接 LLM API，開發 User Need 與 Chrome 側邊欄。 |
+| 陳姝安 | 參與架構設計，負責網頁資料擷取、網站 adapter 與商品比價。 |
+| 何家睿 | 開發頁面中性化、Decision Replay 與展示網站。 |
+| 章繼綸 | 負責產品需求、擴充功能 UI、圖示設計、文件與展示素材。 |
 
-Dehype helps online shoppers understand what a Temu promotion actually says about
-the item they selected. The new Promotion check reads a bounded set of offer
-phrases and product-page terms, then shows which wording the page supports,
-which offers have conditions, and which claims lack sufficient evidence.
+原版以 Temu 為起點，已具備 **Neutralize、User Need、Price Comparing 和 Decision Replay**。這四項功能及其 Temu 基礎架構源自團隊共同開發。
 
-This entry builds on the MIT-licensed Dehype project, baseline
-[`10cec2f`](https://github.com/ilsao/Dehype/commit/10cec2fe402eac25027ee9dd1224d6e57294c066).
-Neutralize, User Need, price comparison, and Decision Replay are baseline
-features. This entry adds the promotion snapshot, evidence checks, optional AI
-classification, side panel, and bundled demo cases. Original project credits
-and license are retained below.
+## 章繼綸的後續貢獻
 
-### Taiwan retailer promotion checks
+章繼綸在原版基礎上延伸產品需求、實作與展示，並使用 Codex 協助開發、測試及整理文件。
 
-In the extension's **Promotion check**, select **目前的商品頁** on a Taiwan
-Shopee, momo or PChome 24h product detail page. The check shows the product name,
-selected variant and page price when available, along with visible offer terms.
-It distinguishes Shopee coupons and coins, momo item and store coupons and
-point rewards, and PChome card registration and P-coin offers. The page wording
-is shown with any detected minimum, cap, expiry and requirements. Eligibility
-stays unknown when account, cart, or checkout conditions cannot be established.
-On Shopee, click a seller voucher amount to open the voucher list before running
-the check. While the list is visible, Dehype reads each voucher's own minimum
-and terms. Vouchers with the same discount can have different minimums.
+| 新增功能 | 完成的工作 |
+| --- | --- |
+| **優惠證據檢查** | 新增 Temu 的 Promotion Check，支援讀取商品頁、貼上條款和查看內建案例。可針對選定規格核對折扣、運費與賣場門檻，並提供優惠條件的證據檢查、選用的 AI 分類和後續查核建議。 |
+| **AI 判定對照與報告匯出** | 同時顯示一筆優惠的本機判定與 AI 輔助判定，並可下載包含原文、證據和建議的文字報告。線上 reviewer 可重播 Qwen2.5-1.5B-Instruct 在本機執行合成優惠券案例的真實回應，另提供離線展示與可重跑的評估案例。 |
+| **台灣三站支援** | 為蝦皮、momo、PChome 24h 新增優惠與商品資料擷取，將一鍵中性化、選用 AI 改寫、購物需求比對、站內比價及決策回放接到三站。補強蝦皮逐券低消與資格、momo 標價、PChome 規格、商品描述擷取與比價結果過少時的關鍵字回退。 |
+| **Amazon 與 eBay** | 將優惠檢查與四項核心功能擴展到兩站。處理 eBay 官方商品描述框架、列表與表格，並在缺少可讀描述時顯示規格摘要。修正 Amazon 購物區標價讀取，以及切換規格時會更換商品編號、價格稍後才更新的回放問題。以實際選取的色塊辨認規格，避免把滑鼠預覽記成正式選擇。 |
+| **跨幣別預算與公開匯率** | 將幣別加入 User Need 與預算判定，保留舊預算金額供使用者補選幣別。加入 Amazon、eBay 的 USD／TWD 雙向換算，部署 Dehype 公開匯率服務。畫面保留原標價和換算金額，並顯示來源、匯率日期及 Dehype 更新時間。商品價格、預算與換算計算留在本機。 |
+| **驗收與發布** | 補上各站商品資料、規格切換、預算幣別和匯率查詢的回歸測試。以獨立 Chrome 視窗驗收官網流程，並更新原 redesign 儲存庫與擴充功能建置。 |
 
-If the wording is on an activity page, requires login, or does not appear in the
-check, select **貼上蝦皮條款**, **貼上 momo 條款** or **貼上 PChome 24h 條款**.
-Paste one offer and its conditions per line. The extension checks this text on
-the device and marks it as user-supplied wording in the results and report.
+## 目前功能
 
-The side panel and downloadable text report keep current item discounts,
-shipping discounts, and later rewards in separate sections. Each offer
-includes its page wording, the selected variant if known, and where to
-verify outstanding requirements.
+### Neutralize｜一鍵中性化
 
-Chrome loads the reader on supported product URL patterns for Shopee, momo and
-PChome 24h. It reads the visible product summary locally when requested. Account,
-activity, and checkout pages are outside automatic reading.
+隱藏辨識到的促銷區塊和催購提示，保留標價、規格、配送資訊與購買按鈕。可用 **Restore original page** 還原文字與區塊。選用 AI 改寫時，需先設定供應商並同意傳送可讀取的商品標題及短描述。模型回應無法套用時，仍可執行本機中性化。
 
-On these three retailers, **Neutralize this page** hides recognized promotional
-blocks and urgency cues in the product area. Product data, selected options,
-delivery information and purchase controls remain part of the original page.
-This mode runs on-device by default. To also rewrite persuasive wording, save
-an AI provider with remote consent in **AI settings**, then select the AI
-checkbox on the current product before choosing **Neutralize this page**.
-Only the readable title and available short description are sent to the saved
-provider. If no applicable rewrite is returned, recognized promotional blocks
-are still hidden locally. **Restore original page** restores any rewritten text
-and hidden blocks so you can inspect offer wording in Promotion check.
-**User Need** saves a budget amount and currency together. Choose TWD for a
-Taiwan-dollar budget. If an item uses a different currency, the direct budget
-result stays unknown and the price chart does not highlight a budget range. Saved
-amounts created before currency selection keep their values. Choose their
-currency in User Need before comparing them. Local matching checks explicitly listed
-criteria and leaves missing or ambiguous details as unknown. In **AI settings**
-you can opt in to automatic AI matching on the Taiwan sites for criteria that
-need interpretation. It sends the product title, selected option, available
-short description, and saved text criteria to your provider. Budget matching
-stays on-device.
+eBay 可讀取官方商品描述框架裡可見的公開商品文字，包含段落、清單及表格。缺少可讀描述時，頁面會另顯示一份從商品規格擷取的摘要。
 
-**Price Comparing** works on all supported retailers. On Shopee, momo and PChome
-24h, it opens a temporary background tab on the retailer's public search path
-and sends only a keyword derived from the product name to that retailer. The
-original product page stays open. The added search-page content script reads
-only rendered product names, listing links and single displayed prices when
-comparison is requested. It returns up to 50 distinct listings, excludes the
-original listing from a product-page comparison, and displays the price
-distribution in TWD. Prices exclude separately applied coupons and shipping.
-When a product-title search yields fewer than three comparable listings, the
-panel can try a shorter product-type keyword and keeps the larger result set.
-If the retailer blocks the background tab or the keyword is too specific,
-open the official search from the panel and use **Price Comparing** again
-from the retailer's search results.
+### User Need｜購物需求與跨幣別預算
 
-**Analysis → Decision Replay** uses one local session for all supported retailers.
-The Taiwan adapters record visible product visits and their duration, supported
-product link clicks, selected option changes, and recognized cart or buy button
-clicks within the product area. The timeline shows the retailer, available
-option and listed TWD price. Visible promotion cues can accompany a product
-record. Button clicks represent interactions with the product page. Orders,
-checkout forms, account pages and hidden comparison tabs are outside recording.
-Tracking parameters are dropped from stored Taiwan product links. The local
-replay is available without AI. The separate **Analyze with Gemini** action
-sends a replay summary only when Gemini and remote consent are configured.
+可儲存預算上下限、幣別、必要條件、偏好與排除項目。同幣別價格直接比對，資料不足時顯示待確認。Amazon 和 eBay 的標價與預算分別使用 USD、TWD 時，可按 **換算後比對** 查詢目前可用匯率。查詢失敗時，維持無法判定的狀態。免金鑰換匯與選用的遠端 AI 設定各自獨立。
 
-**Amazon.com and eBay.com** support product-page neutralization and restore,
-optional AI rewriting of available product text, local and optional AI Need
-Match, same-site price comparison, Decision Replay, and Promotion check for
-readable offer wording. Amazon and eBay have their own opt-in for automatic AI
-Need Match. With a saved USD or TWD budget, use **換算後比對** if the product
-lists the other currency. Each click reads a shared quote from the Dehype
-website. No account or API key is needed. Dehype shows the Central Bank of
-the Republic of China (Taiwan) closing-rate date and when Dehype last fetched
-the published rate. The original price, budget, and calculation stay on the
-device. If the lookup fails, budget matching remains unknown.
-Search results in
-different currencies are kept apart, and eBay comparisons use fixed-price
-listings. Auction bids, shipping estimates, account and checkout pages stay
-outside these comparisons. The eBay AI neutralization option can also read
-short, public product wording in the item's official `itm.ebaydesc.com`
-description frame, including formatted paragraphs, lists, and table cells.
-It skips seller contact, purchase and shipping terms. When the listing has no
-readable product description, Neutralize shows a separately labeled summary
-from its visible item specifics. Restore removes that summary and restores
-rewritten description text.
+[公開 USD／TWD 匯率端點](https://dehype-exchange-rates.jiluen-jang.chatgpt.site/api/usd-twd.json)使用[台灣央行公開資料](https://data.gov.tw/dataset/7232)及官方收盤表，並以 [Frankfurter](https://frankfurter.dev/) 作為有來源標示的備援。每次點擊向 Dehype 查詢，後端暫存成功的查詢 15 分鐘。收盤匯率用於預算估算，實付以付款頁面為準。
 
-The public exchange-rate endpoint runs `backend/exchange-rate.mjs` as a Worker.
-It serves the USD/TWD rate, source, market date, and the time the backend fetched
-the data. It uses the [CBC open-data dataset](https://data.gov.tw/dataset/7232)
-or official closing-rate table, with [Frankfurter](https://frankfurter.dev/)
-as a labeled reference-rate fallback.
-The Worker caches a successful fetch for 15 minutes. The extension fetches the
-endpoint on each use and keeps shopping data on-device.
-The additional content-script paths are product and search routes on the US
-sites and the official eBay item-description frame. Product URLs in replay drop tracking parameters and search tabs run
-only when comparison is requested. No separate retailer API permissions are
-required.
+### Price Comparing｜站內比價
 
-### Run the demo
+以商品名稱衍生的關鍵字查詢零售商官方搜尋，整理可讀的單一標價、價格分布、最低價、中位數與最高價。台灣站可回傳最多 50 筆不同商品，從商品頁比價時會排除該商品。結果過少時可嘗試較短的商品類型關鍵字，也能手動開啟官方搜尋頁再比較。各幣別分別呈現，eBay 使用固定價格商品。另行套用的優惠券和運費不納入標價比較。
 
-1. Install Node.js 22 (22.22.2 or later), run `npm ci` and `npm run build`.
-2. In Chrome, open `chrome://extensions`, enable Developer mode, and use **Load
-   unpacked** to load `dist/`. Open Dehype and select **Promotion check**.
-3. Choose a bundled sample and press **Check promotion**. The tote has
-   item-specific shipping evidence, the lamp coupon lists eligibility and a
-   minimum order, and the mug samples compare missing evidence with displayed
-   prices that imply the advertised 52% discount. Open the coupon eligibility
-   wording sample to compare local checks with optional AI extraction.
-4. For live pages, refresh a supported Temu product page, leave its original
-   view visible, and select **Current Temu product page**. The extension reads
-   the current DOM on each run.
-5. To demonstrate AI-assisted classification, connect a provider in AI settings
-   and opt in on the Promotion check screen before running a case. The provider
-   receives only extracted offer phrases and numbered references. It labels
-   offer types and quotes variant, minimum spend and customer restrictions.
-   The extension rejects quotes absent from the original line and checks
-   whether the wording supports the proposed field. A clear spending threshold
-   mislabeled as a product variant is shown as minimum spend. An ambiguous
-   quote can be shown with its condition type marked unclear.
-   Local samples and checks work without credentials or a network connection.
+### Analysis｜Decision Replay
 
-If a live page fails to expose the offer, choose **Paste promotion text** and
-paste each public offer and its terms as one line. The pasted text is analyzed
-locally by default and identifies supplied wording without verifying its origin.
-Each result includes **What to check next**, such as comparing the subtotal
-for the relevant seller or confirming both prices belong to the same option.
+在同一個本機工作階段記錄支援的商品瀏覽、停留時間、商品連結、規格變更及可辨識的購物按鈕點擊。時間軸會顯示網站、已辨識的規格與價格，並可附上頁面上的促銷訊號。購物按鈕事件只代表點擊。結帳表單、實際訂單、帳號頁面與背景比價分頁不會被記錄，商品連結中的追蹤參數也會移除。使用者另外設定 Gemini 並同意後，可選擇 **Analyze with Gemini** 分析回放摘要。
 
-Run `npm run build:reviewer` to generate a self-contained offline
-`dist/reviewer.html` for reviewers. It opens directly in Chrome without an
-extension or API key. Run `npm run evaluate:promotions` for the reproducible
-local baseline on the eight labeled synthetic examples. The
-[follow-up retail evaluation](docs/retail-promotion-followup.md) records the
-classification regression and results for five additional public offers.
+### Promotion Check｜優惠證據
 
-This tool reports the current page’s wording. It cannot see account-specific
-eligibility, checkout totals, or historical prices. Sample pages are synthetic.
-See the [Devpost checklist](docs/slay-hacks-submission.md) for the demo script.
+在支援的商品頁選擇 **目前的商品頁**，就能查看可見的優惠文字、對應價格、已選規格及可辨識的限制。蝦皮可先展開賣場券清單，讓 Dehype 讀取各張券個別的低消與資格。momo 支援商品券、店券與點數等文字，PChome 支援信用卡登錄與 P 幣等文字。
 
-## 問題與目標
+如果條款在活動頁、登入後才出現，或讀取結果未包含該優惠，可使用對應平台的貼上條款功能，每行貼一筆優惠。報告會標明文字由使用者提供，分別呈現商品折抵、運費優惠和日後回饋。帳號資格、購物車組合或結帳金額無法從頁面確認時，會保留待確認狀態。
 
-如今的網購頁面充斥著促銷、倒數等煽動性文案，誘導消費者做出非理性的購買決策。現有解方多在抑制使用者的衝動，而我們旨在弱化網頁施加的暗示。
+選用的 AI 分類會提出優惠類別和條件引文，再由本機程式核對引文是否出現在原文，以及是否能支持該條件。不明確的文案會保留為不確定。可下載含原文、分析結果與後續查核建議的文字報告。
 
-一款隨插即用的瀏覽器插件 -- Dehype 因此誕生。
+## 架構與技術
 
-Dehype 移除或弱化商品頁面中的煽動性資訊，保留原排版，重新聚焦於商品本身。並整合：價格比對、購買意圖提醒及選購過程中的行為紀錄。再透過 LLM 分析歷史行為與決策脈絡，協助使用者在做出決定前重新審視其合理性。
+```mermaid
+flowchart LR
+    retailer["零售網站<br/>商品頁與公開搜尋結果"]
 
-Dehype 不過度干涉，僅降低環境對決策的干擾，讓 AI 成為一個安靜的輔助者。
+    subgraph chrome["Chrome 擴充功能 · 本機"]
+        panel["側邊欄<br/>中性化、優惠檢查、需求比對、比價與回放"]
+        content["Content scripts 與網站 adapters<br/>擷取可見資料、可逆頁面操作、商品互動"]
+        worker["Manifest V3 Service Worker<br/>訊息協調、回放記錄、選用 AI"]
+        storage[("chrome.storage.local<br/>設定、預算、需求與回放")]
+    end
 
-## 核心功能
+    subgraph remote["外部服務"]
+        models["OpenAI、Gemini、Claude<br/>依使用者設定與同意選用"]
+        fx["Dehype 公開 USD／TWD 匯率端點"]
+        sources["台灣央行公開資料<br/>Frankfurter 備援"]
+    end
 
-Dehype 從四個面向優化使用者的選購流程：
-- Neutralize：移除或弱化商品頁面中的煽動性資訊，保留原排版，重新聚焦於商品本身
-- UserNeed：使用者輸入預算、需求與偏好，時刻提醒最初的購買意圖
-- Price Comparing：一鍵搜尋相似商品，繪製價格長條圖，取得最高、最低、中位數
-- Analysis：紀錄選購期間歷史行為，梳理決策脈絡，在做出決定前重新審視其合理性
-
-
-## 系統架構
-
-![Dehype Architecture](./img/architecture.png)
-
-``` plaintext
-Dehype/
-├── AGENTS.md                               # 產品原則、MVP 範圍與架構規範
-├── README.md                               # 專案現況、功能與開發方式
-├── package.json                            # 建置、測試及檢查指令
-├── extension/
-│   ├── manifest.json                       # Chrome MV3 權限、入口與支援網域
-│   ├── img/
-│   │   └── Dehype.png
-│   └── src/
-│       ├── sidepanel/
-│       │   ├── index.html                  # Side Panel 主畫面結構
-│       │   ├── main.ts                     # 功能切換、狀態同步與主要互動
-│       │   ├── sidepanel.css               # Side Panel 共用視覺設計
-│       │   ├── decisionReplay.html         # Decision Replay 畫面
-│       │   ├── decisionReplay.js           # Replay 資料載入與呈現
-│       │   └── decisionReplay.css
-│       ├── background/
-│       │   ├── background.ts               # Service Worker 與訊息協調中心
-│       │   ├── neutralizeWorkflow.ts       # Neutralize 分析流程
-│       │   ├── needMatchWorkflow.ts        # UserNeed 比對流程
-│       │   ├── aiProvider.ts               # OpenAI、Gemini、Claude 串接
-│       │   ├── decisionReplayStorage.js    # Replay session 本機持久化
-│       │   └── decisionReplayAnalysis.js   # Replay AI 分析
-│       ├── content/
-│       │   ├── index.ts                    # Temu 頁面操作與可逆式重建
-│       │   └── decisionReplayRecorder.ts   # 瀏覽與商品互動事件紀錄
-│       ├── adapters/
-│       │   ├── productAdapter.ts           # 零售網站 Adapter 共用介面
-│       │   ├── temuProductAdapter.ts       # Temu 商品資料與促銷元素擷取
-│       │   └── temuSearchAdapter.ts        # Temu 搜尋結果與價格資料擷取
-│       └── shared/
-│           ├── productInfo.ts              # 正規化商品資料與訊息契約
-│           ├── userNeed.ts                 # 使用者需求資料模型
-│           ├── needMatch.ts                # 需求比對結果與狀態
-│           ├── priceComparison.ts          # 價格統計邏輯
-│           ├── decisionReplay.ts           # Replay domain model
-│           ├── decisionTrace.ts            # 決策歷程與 Attention Share
-│           ├── aiSettings.ts               # AI 設定、同意與權限管理
-│           └── tabActions.ts               # Side Panel 對分頁的安全操作
-├── tests/
-│   └── ...                                 # Adapter 與核心流程測試
-├── website/
-│   └── ...                                 # Dehype 展示網站
-└── ...
+    retailer <-->|"讀取頁面、套用或還原中性化"| content
+    panel <-->|"商品資料、優惠證據與比價結果"| content
+    panel <-->|"AI 請求與回放管理"| worker
+    content -->|"瀏覽、規格變更與購物按鈕事件"| worker
+    panel <-->|"預算與設定"| storage
+    worker <-->|"儲存與載入回放"| storage
+    worker <-->|"經同意的分析資料與模型回應"| models
+    panel <-->|"取得匯率、來源及日期"| fx
+    fx <-->|"查詢公開匯率"| sources
 ```
 
-## 使用技術
+商品原價、預算金額和換算運算留在擴充功能內。公開匯率端點只提供 USD／TWD 匯率與時間資訊。回放分析只有在使用者同意並主動執行時，才會把摘要傳給 Gemini。
 
-| 類型 | 技術／服務 | 用途 |
-| --- | --- | --- |
-| AI 模型 | OpenAI、Google Gemini、Anthropic Claude（可選） | 商品文句中性化與需求契合分析 |
-| 前端 | TypeScript、HTML/CSS、Chrome Extension Manifest V3 | 擴充功能介面、Temu 頁面重建與使用者操作 |
-| 後端 | Chrome MV3 Service Worker、Vite、Node.js | 訊息路由、分析工作流程、打包與建置 |
-| 資料儲存 | `chrome.storage.local` | 本機保存設定、需求、分析與決策回放資料 |
-| 測試 | Vitest、JSDOM、ESLint、TypeScript | 單元測試、DOM 整合測試、型別與程式碼檢查 |
+| 位置 | 用途 |
+| --- | --- |
+| `extension/src/adapters/`、`extension/src/content/` | 各站 DOM 擷取、可逆的頁面中性化、商品與優惠資料正規化、比價搜尋及回放事件收集。 |
+| `extension/src/sidepanel/`、`extension/src/background/` | Chrome 側邊欄、Manifest V3 Service Worker、功能訊息協調、選用的 AI 供應商與回放分析。 |
+| `extension/src/shared/` | 需求、價格、幣別、優惠證據與決策回放的共用資料模型及規則。 |
+| `backend/exchange-rate.mjs` | 公開匯率 Worker，回傳 USD／TWD 匯率、資料來源、匯率日期及擷取時間。 |
+| `scripts/`、`docs/`、`website/` | 擴充功能建置驗證、離線 reviewer、評估案例、提交紀錄及獨立展示網站。 |
+
+擴充功能使用 TypeScript、HTML/CSS、Chrome Manifest V3 與 Vite，設定、購物需求和回放資料儲存在 `chrome.storage.local`。測試使用 Vitest 和 JSDOM。遠端 AI 可選用 OpenAI、Gemini 或 Claude，Gemini 另用於回放分析。OpenBuild 的本機模型展示使用 Qwen 與 llama.cpp。
 
 ## 安裝與執行
 
-### 1. 環境需求
-
-- macOS、Windows 或 Linux
-- Node.js 22（至少 `22.22.2`）
-- npm
-- Chrome 或其他支援 Manifest V3 的 Chromium 瀏覽器
-
-### 2. 安裝依賴與驗證
+使用 Node.js 22 系列（至少 22.22.2）、npm 和 Chrome。取得私人 redesign 專案的存取權後執行：
 
 ```sh
-git clone https://github.com/jiluenjang-web/Dehype-AI-OpenBuild.git
-cd Dehype-AI-OpenBuild
+git clone https://github.com/jiluenjang-web/dehype2.0-redesign.git
+cd dehype2.0-redesign
 npm ci
-npm run lint
 npm test
-npm run typecheck
 npm run build
 ```
 
-`npm run build` 會執行型別檢查、Vite 打包與 extension manifest 驗證，並在 `dist/` 產生未封裝的 Chrome extension。
+`npm run build` 會檢查型別、建置擴充功能並驗證 manifest。在 Chrome 開啟 `chrome://extensions`，啟用 **Developer mode**，選擇 **Load unpacked**，指定 `dist/`。再開啟支援的商品頁，從工具列進入 Dehype 側邊欄。已有本機安裝時，可在擴充功能管理頁重新載入。
 
-### 3. 載入 Chrome 擴充功能
+要使用遠端 AI，可在 **AI settings** 選擇供應商、填入自己的模型及 API 金鑰，閱讀資料傳送說明並儲存。金鑰保存在目前的 Chrome 設定檔。Promotion Check 另有單次的傳送同意選項。
 
-1. 開啟 `chrome://extensions`。
-2. 開啟右上角的 **Developer mode**。
-3. 選擇 **Load unpacked**。
-4. 指定專案產生的 `dist/` 資料夾。
-5. 開啟 Temu 商品詳細頁（網址需符合 `-g-<id>.html` 形式），點擊工具列上的 Dehype 圖示開啟側邊欄，再選擇 **Neutralize** 或 **Promotion check**。
+展示網站可在 `website/` 下執行 `npm ci` 與 `npm run dev`。
 
-如需遠端 AI 分析，請在側邊欄的 **AI settings** 選擇供應商、輸入模型名稱和自己的 API key，閱讀資料傳送說明後再儲存設定。Promotion check 每次執行前另行徵求同意。Decision Replay 的遠端分析使用 Gemini。API key 以未加密的方式保存在本機 Chrome profile，請勿公開。
+## 作品展示與驗收
 
-### 4. （選用）啟動展示網站
-
-展示網站位於 `website/`，與 Chrome extension 的執行環境分開：
-
-```sh
-cd website
-npm install
-npm run dev
-```
-
-## 作品展示
-
-- OpenBuild 試用頁：[Dehype2.0 Reviewer](https://dehype2-openbuild-demo.jiluen-jang.chatgpt.site/)
-- OpenBuild 真實模型實錄：[Live Qwen Walkthrough](https://youtu.be/8PoRr2P4Q3k)
-- 完整作品影片（沿用 SLAY HACKS 畫面）：[Full Demo](https://youtu.be/bW91XzIA8k0)
-- 原版展示網站：[Dehype](https://ilsao.github.io/Dehype/)
-
-## 限制與未來工作
-
-目前已知限制：
-- DOM 結構可能變更；adapter 已提供 selector fallback，但仍可能需要維護。
-- AI 需要使用者自行提供 API key，且遠端分析結果受 provider 可用性、模型輸出與網路狀態影響；失敗時只能使用結構化清理或顯示錯誤。
-- 價格比較以目前頁面中可抽取的商品資訊為限，若頁面中缺少價格、幣別或欄位的商品可能無法納入。
-- `chrome.storage.local` 適合目前的本機資料量，尚未提供跨裝置同步或遠端帳號。
-- Decision Replay 目前僅跑通資料流程及實現程式功能。最初目的是希望作為使用者購物所受影響之分析的統計依據，但因為沒有相關心理學理論或實驗支持所以不能作為有效的統計判斷。不過此功能或許可以當作相關研究的工具。
-- 尚未提供正式 Chrome Web Store 發布流程、完整跨瀏覽器相容性測試與正式版使用者遙測。
-
-後續發展方向：
-
-- 完成可解釋的 Decision Delta 分數與理由展示，保持「事實、需求落差、估計」分層。
-- 擴充 Temu adapter 的語系、變體、運費、配送、賣家與評論欄位測試。
-- 完善 Decision Replay 的事件模型與不確定性表達，避免把相關性描述成個人因果證明。
-- 在明確的隱私與同意邊界下，研究本機 Personalized Decision Defense；不以阻止結帳或替使用者做決定為目標。
-- 補足鍵盤操作、錯誤恢復、service worker 重啟與完整手動流程的整合測試。
-
-## 第三方服務、資料與素材
-
-| 項目 | 來源／連結 | 授權或使用方式 |
-| --- | --- | --- |
-| Chrome Extensions API | [Chrome Extensions Documentation](https://developer.chrome.com/docs/extensions/) | Google 官方文件與瀏覽器平台 API；依 Chrome 平台條款使用 |
-| OpenAI API | [OpenAI Platform](https://platform.openai.com/docs/) | 使用者自備 API key、同意後選用；依 OpenAI 條款與政策使用 |
-| Google Gemini API | [Gemini API Documentation](https://ai.google.dev/gemini-api/docs) | 使用者自備 API key、同意後選用；依 Google API 條款使用 |
-| Anthropic Claude API | [Claude API Documentation](https://docs.anthropic.com/en/api/getting-started) | 使用者自備 API key、同意後選用；依 Anthropic 條款使用 |
-| React、Vite、TypeScript、Vitest、ESLint | 各專案官方網站與 npm 套件資訊 | 依各套件個別開源授權使用，詳見套件 metadata |
-| `lucide-react` | [Lucide](https://lucide.dev/) | ISC License |
-| Dehype 圖示 | `extension/img/Dehype.png` | 專案素材；未使用外部個人資料或生產環境頁面截圖 |
-
-## 團隊成員
-
-| 姓名 | 分工 |
+| 展示 | 內容 |
 | --- | --- |
-| 羅晨恩 | 總工程師、CICD、產品需求、架構設計、使用者流程與整合規劃 |
-| 鄭宇勛 | LLM API串接、Userneeds 與 Side Panel |
-| 陳姝安 | 架構設計、網頁爬蟲、adapter、productComparision |
-| 何家睿 | neutralizer、DecisionReplayer、Website |
-| 章繼綸 | 產品需求、插件UI、Icon Design、文件與展示素材 |
+| [OpenBuild Reviewer](https://dehype2-openbuild-demo.jiluen-jang.chatgpt.site/) | 重播真實本機 Qwen 對固定合成優惠券案例的已錄製回應，比較判定並下載報告。 |
+| [Qwen 本機推論實錄](https://youtu.be/8PoRr2P4Q3k) | 38 秒錄影，展示本機模型推論、判定差異及報告匯出。 |
+| [優惠檢查完整展示](https://youtu.be/bW91XzIA8k0) | 展示優惠檢查的操作流程。 |
+| [原版 Dehype 展示網站](https://ilsao.github.io/Dehype/) | 原始團隊作品與 Temu 功能介紹。 |
 
-## License
+執行 `npm run build:reviewer` 可產生離線 `dist/reviewer.html`。附上 `-- docs/openbuild-qwen-sample.json` 可重播保存的真實 Qwen 回應。若需要重新執行模型，依 [OpenBuild 本機推論說明](docs/ai-openbuild-submission.md)啟動本機 reviewer。執行 `npm run evaluate:promotions` 可重跑內建優惠案例；實際公開商品的評估另見[零售優惠追蹤紀錄](docs/retail-promotion-followup.md)。
 
-本專案採用 [MIT License](LICENSE)。完整授權條款請見儲存庫根目錄的 `LICENSE` 檔案。
+Redesign 已在獨立 Chrome 視窗驗證 Amazon 與 eBay 的公開匯率查詢。Amazon 的台幣標價可換成美元，eBay 的美元標價可換成台幣，兩站均顯示來源、匯率日期與更新時間。兩站的加入購物車和立即購買按鈕也曾在離線分頁驗證點擊紀錄，過程沒有送出訂單。
+
+## 限制與後續方向
+
+- 網站 DOM、地區顯示與驗證頁可能影響商品讀取及搜尋結果。促銷資格仍以官網條款和實際結帳畫面為準。
+- 選購紀錄是用於回顧的本機資料。促銷訊號和後續行為的先後順序不足以證明因果關係。
+- 遠端 AI 受供應商、模型與網路影響。OpenBuild 的真實 Qwen 實錄使用固定的合成案例，涵蓋該次推論、判定與匯出流程。
+- 目前以開發者模式載入，後續可補上正式 Chrome Web Store 發布、跨瀏覽器與輔助操作測試，以及更完整的站點變更回歸驗證。
+
+## 資料來源與授權
+
+- 原始 Dehype 的程式、貢獻者署名與專案圖示沿用原專案授權。
+- 央行收盤匯率取自[政府資料開放平臺](https://data.gov.tw/dataset/7232)，備援資料來源顯示為 Frankfurter。
+- 選用的遠端 AI 服務依各供應商條款使用。第三方套件採各自授權，詳見套件 metadata；`lucide-react` 使用 ISC License。
+
+本專案採用 [MIT License](LICENSE)。原始貢獻者的署名及授權條款保留於本專案。
