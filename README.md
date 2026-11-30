@@ -83,6 +83,8 @@ only rendered product names, listing links and single displayed prices when
 comparison is requested. It returns up to 50 distinct listings, excludes the
 original listing from a product-page comparison, and displays the price
 distribution in TWD. Prices exclude separately applied coupons and shipping.
+When a product-title search yields fewer than three comparable listings, the
+panel can try a shorter product-type keyword and keeps the larger result set.
 If the retailer blocks the background tab or the keyword is too specific,
 open the official search from the panel and use **Price Comparing** again
 from the retailer's search results.

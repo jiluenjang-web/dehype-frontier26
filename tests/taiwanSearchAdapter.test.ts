@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readTaiwanSearchProducts } from "../extension/src/adapters/taiwanSearchAdapter";
-import { readTaiwanSearchLocation, summarizeTaiwanPriceSearch, taiwanSearchKeyword, taiwanSearchUrl } from "../extension/src/shared/taiwanPriceSearch";
+import { readTaiwanSearchLocation, summarizeTaiwanPriceSearch, taiwanSearchFallbackKeyword, taiwanSearchKeyword, taiwanSearchUrl } from "../extension/src/shared/taiwanPriceSearch";
 
 describe("Taiwan price comparison search", () => {
   it("derives a local keyword and round-trips each official search URL", () => {
@@ -12,6 +12,16 @@ describe("Taiwan price comparison search", () => {
     expect(readTaiwanSearchLocation("https://shopee.tw/verify/captcha")).toBeUndefined();
     expect(readTaiwanSearchLocation("https://24h.pchome.com.tw/search/%FF")).toBeUndefined();
     expect(readTaiwanSearchLocation("https://24h.pchome.com.tw.example/search/test")).toBeUndefined();
+  });
+
+  it.each([
+    ["三層陶瓷彈蓋保溫瓶 1000ml", "保溫瓶"],
+    ["ZOJIRUSHI 象印買1送1 彈蓋極簡霧面不銹鋼真空保溫保冷杯-480ml (SM-SK48EMD+SM-SK48EMD)", "保溫杯"],
+  ])("keeps the product type when shortening %s", (title, expected) => {
+    const exact = taiwanSearchKeyword(title);
+    expect(exact).not.toContain("買1送1");
+    expect(taiwanSearchFallbackKeyword(title, exact)).toBe(expected);
+    expect(taiwanSearchFallbackKeyword(expected, expected)).toBeUndefined();
   });
 
   it("reads a split Shopee price and skips reference prices, duplicate listings and ambiguous prices", () => {

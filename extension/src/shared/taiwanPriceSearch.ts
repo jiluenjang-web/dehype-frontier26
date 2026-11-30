@@ -17,6 +17,7 @@ export interface TaiwanPriceSearchPlan {
   productId: string;
   productName: string;
   searchKeyword: string;
+  fallbackKeyword?: string;
 }
 
 export type TaiwanPriceSearchReadRequest = { type: typeof TAIWAN_PRICE_SEARCH_READ; retailer: TaiwanRetailer; keyword: string };
@@ -87,15 +88,31 @@ export function taiwanSearchRetailerForOrigin(rawUrl: string): TaiwanRetailer | 
 export function taiwanSearchKeyword(title: string): string {
   return title.normalize("NFKC")
     .replace(/\[[^\]]*(?:限時|優惠|熱銷|折扣|免運|現貨|新品|推薦|最低價)[^\]]*\]|【[^】]*(?:限時|優惠|熱銷|折扣|免運|現貨|新品|推薦|最低價)[^】]*】/g, " ")
-    .replace(/(?:限時搶購|熱銷推薦|熱賣推薦|全台最低價|免運優惠|限量現貨)/g, " ")
+    .replace(/(?:限時搶購|熱銷推薦|熱賣推薦|全台最低價|免運優惠|限量現貨|買\s*\d+\s*送\s*\d+)/g, " ")
     .replace(/[^\p{L}\p{N}\s+.-]/gu, " ").trim().split(/\s+/).slice(0, 6).join(" ")
     .slice(0, 48).trim();
+}
+
+export function taiwanSearchFallbackKeyword(title: string, searchKeyword: string): string | undefined {
+  // Keep common compound product types together even when the title includes a model number.
+  const category = /保溫(?:保冷)?([杯瓶壺])/u.exec(title)?.[1];
+  if (category) {
+    const keyword = `保溫${category}`;
+    return keyword !== searchKeyword ? keyword : undefined;
+  }
+  const phrase = searchKeyword.match(/\p{Script=Han}{2,}/gu)?.at(-1);
+  const segments = phrase ? [...new Intl.Segmenter("zh-TW", { granularity: "word" }).segment(phrase)] : [];
+  const last = segments.at(-1)?.segment;
+  const shorter = last ? (last.length > 1 ? last : segments.slice(-2).map(({ segment }) => segment).join(""))
+    : searchKeyword.split(/\s+/).slice(0, 2).join(" ");
+  return shorter.length >= 2 && shorter !== searchKeyword ? shorter : undefined;
 }
 
 export function isTaiwanPriceSearchPlan(value: unknown): value is TaiwanPriceSearchPlan {
   return record(value) && value.type === TAIWAN_PRICE_SEARCH_PLAN && isTaiwanRetailer(value.retailer) &&
     typeof value.productId === "string" && Boolean(value.productId) && typeof value.productName === "string" &&
-    Boolean(value.productName.trim()) && validKeyword(value.searchKeyword);
+    Boolean(value.productName.trim()) && validKeyword(value.searchKeyword) &&
+    (value.fallbackKeyword === undefined || validKeyword(value.fallbackKeyword));
 }
 
 export function isTaiwanPriceSearchReadRequest(value: unknown): value is TaiwanPriceSearchReadRequest {

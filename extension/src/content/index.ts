@@ -7,7 +7,7 @@ import { validateNeedMatchResult } from "../shared/needMatch";
 import { applyTaiwanNeedMatchModel, evaluateTaiwanNeedMatch, TAIWAN_NEED_MATCH_AI, TAIWAN_NEED_MATCH_GET, TAIWAN_NEED_MATCH_UPDATED, type TaiwanNeedMatchView } from "../shared/taiwanNeedMatch";
 import { TemuSearchAdapter } from "../adapters/temuSearchAdapter";
 import { readTaiwanSearchProducts } from "../adapters/taiwanSearchAdapter";
-import { isTaiwanPriceSearchReadRequest, readTaiwanSearchLocation, summarizeTaiwanPriceSearch, taiwanSearchKeyword, taiwanSearchProductLink, TAIWAN_PRICE_SEARCH_PLAN, TAIWAN_PRICE_SEARCH_READ, type TaiwanPriceSearchPlan, type TaiwanPriceSearchReadResponse } from "../shared/taiwanPriceSearch";
+import { isTaiwanPriceSearchReadRequest, readTaiwanSearchLocation, summarizeTaiwanPriceSearch, taiwanSearchFallbackKeyword, taiwanSearchKeyword, taiwanSearchProductLink, TAIWAN_PRICE_SEARCH_PLAN, TAIWAN_PRICE_SEARCH_READ, type TaiwanPriceSearchPlan, type TaiwanPriceSearchReadResponse } from "../shared/taiwanPriceSearch";
 import {
   applyInlineRebuild,
   type InlineRebuildHandle,
@@ -250,10 +250,13 @@ async function rebuildTaiwanProduct(retailer: TaiwanRetailer, useAi: boolean): P
       }
       if (activeResponse && activeRebuild?.targetsAreConnected()) return activeResponse;
     }
-    const copyRewrites = copy.flatMap((entry) => {
-      const value = usableTaiwanRewrite(entry.value, modelValues[entry.field]);
-      return value && surface.contains(entry.node) && entry.node.data === entry.original
-        ? [{ ...entry, value }] : [];
+    const copyRewrites = copy.flatMap(({ field, parts }) => {
+      const lines = modelValues[field]?.trim().split(/\r?\n/);
+      if (lines?.length !== parts.length || parts.some(({ node, original }) => !surface.contains(node) || node.data !== original)) return [];
+      return parts.flatMap((part, index) => {
+        const value = usableTaiwanRewrite(part.value, lines[index]);
+        return value ? [{ ...part, field, value }] : [];
+      });
     });
     const source = copyRewrites.length > 0 ? "model" : "structural";
     if (useAi && source === "structural") fallbackReason = "AI did not supply applicable changes to this product’s text.";
@@ -269,8 +272,10 @@ async function rebuildTaiwanProduct(retailer: TaiwanRetailer, useAi: boolean): P
       return errorResponse("rebuild", useAi ? "沒有可套用的 AI 文案改寫，也沒有辨識到可安全隱藏的促購區塊。" : "這個商品頁沒有辨識到可安全隱藏的促購區塊。");
     }
     const productInfo: ProductInfo = { name: { id: "dehype-preserved-product-name", value: snapshot.product } };
-    for (const { field, value } of copyRewrites) {
-      if (rebuild.appliedFields.includes(field)) productInfo[field] = { id: `dehype-product-${field}`, value };
+    for (const { field, parts } of copy) {
+      if (rebuild.appliedFields.includes(field)) {
+        productInfo[field] = { id: `dehype-product-${field}`, value: parts.map(({ node }) => node.data.trim()).join("\n") };
+      }
     }
     const response: RebuildCurrentProductResponse = {
       type: "DEHYPE_REBUILD_CURRENT_PRODUCT_RESULT",
@@ -452,7 +457,9 @@ function compareTaiwanPage(pageUrl: string): PriceComparisonResult | PriceCompar
     const productName = taiwanOriginalCopy?.name ?? readPromotionPage(document, pageUrl, false).product;
     const searchKeyword = taiwanSearchKeyword(productName);
     if (!/[\p{L}\p{N}]/u.test(searchKeyword)) throw new Error("這個商品的名稱無法產生搜尋關鍵字。");
-    return { type: TAIWAN_PRICE_SEARCH_PLAN, retailer, productId: link.productId, productName, searchKeyword };
+    const fallbackKeyword = taiwanSearchFallbackKeyword(productName, searchKeyword);
+    return { type: TAIWAN_PRICE_SEARCH_PLAN, retailer, productId: link.productId, productName, searchKeyword,
+      ...(fallbackKeyword && { fallbackKeyword }) };
   } catch (error) {
     return { type: "DEHYPE_PRICE_COMPARISON_ERROR", message: error instanceof Error ? error.message : String(error) };
   }

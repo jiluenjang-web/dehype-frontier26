@@ -655,7 +655,10 @@ async function requestPriceComparison(): Promise<void> {
       officialSearchLink.hidden = false;
       priceStatus.textContent = `正在搜尋 ${taiwanRetailers[plan.retailer]}「${plan.searchKeyword}」…`;
       response = await compareTaiwanPrices(chrome.tabs, plan, controller.signal);
-      if (!response) throw new Error("尚未讀到可比較的標價。你可以開啟官方搜尋頁，查看是否需要驗證或調整關鍵字，再執行比價。");
+      if (!response) {
+        officialSearchLink.href = taiwanSearchUrl(plan.retailer, plan.fallbackKeyword ?? plan.searchKeyword);
+        throw new Error("尚未讀到可比較的標價。你可以開啟官方搜尋頁，查看是否需要驗證或調整關鍵字，再執行比價。");
+      }
     }
     if (revision !== priceComparisonRevision || currentView !== "prices") return;
     if (isPriceComparisonResult(response)) renderPriceComparison(response);
@@ -706,7 +709,7 @@ function clearPriceComparisonView(): void {
 function renderPriceComparison(data: PriceComparisonResult): void {
   showView("prices");
   priceStatus.textContent = data.retailer
-    ? `${taiwanRetailers[data.retailer]}站內關鍵字「${data.searchKeyword}」有 ${data.products.length} 筆可比標價。金額未另扣優惠券或加入運費。`
+    ? `${taiwanRetailers[data.retailer]}站內關鍵字「${data.searchKeyword}」有 ${data.products.length} 筆可比標價。${data.products.length < 3 ? "樣本偏少。" : ""}金額未另扣優惠券或加入運費。`
     : "";
   if (data.retailer) {
     const retailer = data.retailer;

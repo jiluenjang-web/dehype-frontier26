@@ -252,7 +252,7 @@ describe("Dehype side panel", () => {
     }));
   });
 
-  it("compares Taiwan prices in a temporary background tab while retaining the product tab", async () => {
+  it("retries sparse Taiwan results with a broader keyword and closes both background tabs", async () => {
     pageState.localNeutralization = true;
     await import("./main.js");
     await vi.waitFor(() => expect(element("#status").textContent).toBe("Dehype is ready."));
@@ -261,18 +261,21 @@ describe("Dehype side panel", () => {
       { name: "第一款保溫杯", priceStr: "$250", productUrl: "https://24h.pchome.com.tw/prod/AA-BB02" },
       { name: "第二款保溫杯", priceStr: "$550", productUrl: "https://24h.pchome.com.tw/prod/AA-BB03" },
     ] };
+    tabsCreate.mockResolvedValueOnce({ id: 83 });
     tabsSendMessage.mockImplementation(async (id, message) => {
       if (id === 84 && message.type === "DEHYPE_TAIWAN_PRICE_SEARCH_READ") return cards;
+      if (id === 83 && message.type === "DEHYPE_TAIWAN_PRICE_SEARCH_READ") return { ...cards, products: cards.products.slice(0, 2) };
       if (id === 42 && message.type === "DEHYPE_PRICE_COMPARISON") {
-        return { type: "DEHYPE_TAIWAN_PRICE_SEARCH_PLAN", retailer: "pchome", searchKeyword: "保溫杯",
+        return { type: "DEHYPE_TAIWAN_PRICE_SEARCH_PLAN", retailer: "pchome", searchKeyword: "陶瓷保溫杯 1000ml", fallbackKeyword: "保溫杯",
           productId: "AA-BB01", productName: "目前商品" };
       }
       return message.type === "DEHYPE_GET_PAGE_STATE" ? pageState : undefined;
     });
     button("#compare-prices-button").click();
-    await vi.waitFor(() => expect(element("#price-median").textContent).toBe("NT$400"));
+    await vi.waitFor(() => expect(element("#price-median").textContent).toBe("NT$400"), { timeout: 2500 });
     expect(tabsCreate).toHaveBeenCalledWith({ active: false, url: "https://24h.pchome.com.tw/search/%E4%BF%9D%E6%BA%AB%E6%9D%AF" });
-    expect(tabsRemove.mock.calls).toEqual([[84]]);
+    expect(tabsRemove.mock.calls).toEqual([[83], [84]]);
+    expect(element("#price-status").textContent).toContain("關鍵字「保溫杯」");
     expect(element("#price-listings").textContent).toContain("第二款保溫杯");
     expect(element("#price-listings").textContent).not.toContain("目前商品");
   });

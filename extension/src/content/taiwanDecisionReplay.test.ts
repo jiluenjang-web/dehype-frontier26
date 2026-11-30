@@ -9,9 +9,9 @@ describe("Taiwan Decision Replay", () => {
     ["shopee", "https://shopee.tw/保溫杯-i.12.34?tracking=private#origin", "shopee:12.34",
       '<section class="card"><h1 class="auau1S">保溫杯</h1><span class="pyzxvq">$290</span><button class="selection-box-selected">深藍</button></section>'],
     ["momo", "https://m.momoshop.com.tw/goods.momo?i_code=1234&tracking=private", "momo:1234",
-      '<main><div><div data-testid="goods-info"><div data-testid="goods-name-content">保溫杯</div></div><div data-testid="price-primary-row"><span class="font-price">290</span></div><button data-testid="product-variant" aria-selected="true">深藍</button></div></main>'],
+      '<main><div><div data-testid="goods-info"><div data-testid="goods-name-content">保溫杯</div></div><div class="primary-price"><span>$</span><span>290</span></div><del>$500</del><button data-testid="product-variant" aria-selected="true">深藍</button></div></main>'],
     ["pchome", "https://24h.pchome.com.tw/prod/AA-B123?tracking=private", "pchome:AA-B123",
-      '<section data-regression="prod_info"><h1>保溫杯</h1><span data-regression="prod_redPrice">$290</span><div role="radiogroup"><button aria-checked="true">深藍</button></div></section>'],
+      '<section data-regression="prod_info"><h1>保溫杯</h1><span data-regression="prod_redPrice">$290</span><ul><li class="c-detailCol__specItem--prodSpec"><button><span class="btn__outLine--grayDarkestSelect is-active">深藍</span></button></li><li class="c-detailCol__specItem--prodSpec"><button><span class="btn__outLine--grayDarkestSelect">霧櫻粉</span></button></li></ul></section>'],
   ] as const)("uses canonical IDs and TWD on %s", (retailer, url, id, html) => {
     document.body.innerHTML = html;
     const adapter = createTaiwanReplayAdapter(retailer);

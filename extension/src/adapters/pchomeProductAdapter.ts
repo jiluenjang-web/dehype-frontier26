@@ -15,7 +15,7 @@ export function extractPchomeProductPreview(document: Document, includeOffers = 
   return readTaiwanProduct(document, "pchome", {
     summary: pchomeProductSummary,
     headings: '[data-regression="prod_info_name"], h1',
-    selectedVariants: '[role="radiogroup"] [aria-checked="true"], [data-testid="product-variant"][aria-selected="true"]',
+    selectedVariants: '[role="radiogroup"] [aria-checked="true"], [data-testid="product-variant"][aria-selected="true"], .c-detailCol__specItem--prodSpec button:has(.btn__outLine--grayDarkestSelect.is-active)',
     prices: '[data-regression="prod_redPrice"], [itemprop="price"], [data-testid="price"]',
     offerCards: [
       '[data-regression="prod_promoItem"]', '[data-regression="prod_discount_title"]',

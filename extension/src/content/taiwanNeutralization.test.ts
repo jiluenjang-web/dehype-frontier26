@@ -74,7 +74,9 @@ describe("Taiwan retailer local neutralization", () => {
     ]);
     const handle = applyInlineRebuild(document, undefined, {
       source: "model",
-      copyRewrites: copy.map((entry) => ({ ...entry, value: entry.field === "name" ? "保溫杯 500mL" : "不鏽鋼杯身" })),
+      copyRewrites: copy.flatMap(({ field, parts }) => parts.map((part) => ({
+        ...part, field, value: field === "name" ? "保溫杯 500mL" : "不鏽鋼杯身",
+      }))),
       preservedProductSurface: root,
       findNeutralizationTargets: () => findTaiwanNeutralizationTargets(root, retailer),
       onRestore: () => {},
@@ -94,15 +96,26 @@ describe("Taiwan retailer local neutralization", () => {
     document.body.innerHTML = retailPages[0]![1];
     const root = findTaiwanNeutralRoot(document, "shopee")!;
     const [copy] = readTaiwanProductCopy(root, "shopee");
+    const part = copy!.parts[0]!;
     const handle = applyInlineRebuild(document, undefined, {
       source: "model",
-      copyRewrites: [{ ...copy!, value: "透明手機殼" }],
+      copyRewrites: [{ ...part, field: "name", value: "透明手機殼" }],
       preservedProductSurface: root,
       findNeutralizationTargets: () => [],
       onRestore: () => {},
     });
-    copy!.node.data = "網站更新的商品名稱";
+    part.node.data = "網站更新的商品名稱";
     handle.restore();
-    expect(copy!.node.data).toBe("網站更新的商品名稱");
+    expect(part.node.data).toBe("網站更新的商品名稱");
+  });
+
+  it.each([
+    ["momo", '<ul data-testid="goods-description"><li>可拆式中栓</li><li>寬口設計</li></ul>'],
+    ["pchome", '<div class="c-boxGrid__item--prodBriefingArea" role="button" tabindex="0"><ul class="c-blockCombine__list--prodSlogan"><li>可拆式中栓</li><li>寬口設計</li><li><button>閱讀更多</button></li></ul></div>'],
+  ] as const)("captures both public %s description bullets as distinct text nodes", (retailer, html) => {
+    document.body.innerHTML = `<main>${html}</main>`;
+    const [description] = readTaiwanProductCopy(document.querySelector("main")!, retailer);
+    expect(description?.value).toBe("可拆式中栓\n寬口設計");
+    expect(description?.parts.map(({ node }) => node.parentElement?.tagName)).toEqual(["LI", "LI"]);
   });
 });

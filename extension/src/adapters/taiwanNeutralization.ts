@@ -14,31 +14,54 @@ const titleSelectors: Record<TaiwanRetailer, string> = {
   pchome: '[data-regression="prod_info_name"], h1',
 };
 
-export interface TaiwanProductCopy {
-  field: "name" | "description";
+interface CopyPart {
   node: Text;
   original: string;
   value: string;
 }
 
+export interface TaiwanProductCopy {
+  field: "name" | "description";
+  value: string;
+  parts: CopyPart[];
+}
+
+const descriptionSelectors: Record<TaiwanRetailer, string> = {
+  shopee: '[itemprop="description"], [data-testid="product-description"]',
+  momo: '[data-testid="goods-description"], [itemprop="description"]',
+  pchome: '.c-blockCombine__list--prodSlogan, [itemprop="description"]',
+};
+
 export function readTaiwanProductCopy(root: HTMLElement, retailer: TaiwanRetailer): TaiwanProductCopy[] {
+  // PChome applies a button role to the whole product briefing, including its plain-text title and description.
+  const roleButton = retailer === "pchome" ? '[role="button"]:not(div.c-boxGrid__item--prodBriefingArea)' : '[role="button"]';
+  const interactive = `a, button, ${roleButton}, [contenteditable]`;
   const fields = [
     ["name", titleSelectors[retailer], 300],
-    ["description", '[itemprop="description"]', 600],
+    ["description", descriptionSelectors[retailer], 600],
   ] as const;
   const copy: TaiwanProductCopy[] = [];
   for (const [field, selector, limit] of fields) {
     for (const element of root.querySelectorAll<HTMLElement>(selector)) {
-      if (element.closest('a, button, [role="button"], [contenteditable]') || !visibleProductText(element)) continue;
-      const nodes = Array.from(element.childNodes).filter(
-        (node): node is Text => node.nodeType === Node.TEXT_NODE && Boolean(node.textContent?.trim()),
-      );
-      const node = nodes[0];
-      if (nodes.length !== 1 || !node) continue;
-      const original = node.data;
-      const value = original.replace(/\s+/g, " ").trim();
-      if (value.length > limit || /https?:\/\/|www\.|\S@\S/i.test(value)) continue;
-      copy.push({ field, node, original, value });
+      const bullets = field === "description" ? element.querySelectorAll(":scope > li") : [];
+      const parts: CopyPart[] = [];
+      let length = 0;
+      for (const item of bullets.length ? bullets : [element]) {
+        if (item.closest(interactive) || !visibleProductText(item)) continue;
+        const nodes = Array.from(item.childNodes).filter(
+          (node): node is Text => node.nodeType === Node.TEXT_NODE && Boolean(node.textContent?.trim()),
+        );
+        const node = nodes[0];
+        if (nodes.length !== 1 || !node) continue;
+        const original = node.data;
+        const value = original.replace(/\s+/g, " ").trim();
+        if (/https?:\/\/|www\.|\S@\S/i.test(value)) continue;
+        if (length + value.length > limit) break;
+        parts.push({ node, original, value });
+        length += value.length + 1;
+      }
+      if (parts.length === 0) continue;
+      copy.push({ field, value: parts.map(({ value }) => value).join("\n"), parts });
       break;
     }
   }
@@ -84,7 +107,7 @@ const rules: Record<TaiwanRetailer, Rule[]> = {
 };
 
 const purchaseAction = /購物[車袋]|結帳|立即購買|直接購買|立即訂購|到貨通知|add to (?:cart|bag)|buy now|checkout/i;
-const facts = 'h1, form, input, select, textarea, [role="radio"], [role="radiogroup"], [aria-pressed="true"], [aria-selected="true"], [itemprop="price"], .pyzxvq, .selection-box-selected, .selection-box-unselected, .product-variation, [data-testid="goods-info"], [data-testid="price-primary-row"], [data-regression="prod_price"], [data-regression^="product_button_"]';
+const facts = 'h1, form, input, select, textarea, [role="radio"], [role="radiogroup"], [aria-pressed="true"], [aria-selected="true"], [itemprop="price"], .pyzxvq, .selection-box-selected, .selection-box-unselected, .product-variation, [data-testid="goods-info"], [data-testid="price-primary-row"], .primary-price, .c-detailCol__specItem--prodSpec, [data-regression="prod_price"], [data-regression^="product_button_"]';
 const controls = 'button, a, [role="button"], [aria-label], [title]';
 
 export function findTaiwanNeutralRoot(document: Document, retailer: TaiwanRetailer): HTMLElement | undefined {
