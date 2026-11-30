@@ -63,33 +63,7 @@ eBay 可讀取官方商品描述框架裡可見的公開商品文字，包含段
 
 ## 架構與技術
 
-```mermaid
-flowchart LR
-    retailer["零售網站<br/>商品頁與公開搜尋結果"]
-
-    subgraph chrome["Chrome 擴充功能 · 本機"]
-        panel["側邊欄<br/>中性化、優惠檢查、需求比對、比價與回放"]
-        content["Content scripts 與網站 adapters<br/>擷取可見資料、可逆頁面操作、商品互動"]
-        worker["Manifest V3 Service Worker<br/>訊息協調、回放記錄、選用 AI"]
-        storage[("chrome.storage.local<br/>設定、預算、需求與回放")]
-    end
-
-    subgraph remote["外部服務"]
-        models["OpenAI、Gemini、Claude<br/>依使用者設定與同意選用"]
-        fx["Dehype 公開 USD／TWD 匯率端點"]
-        sources["台灣央行公開資料<br/>Frankfurter 備援"]
-    end
-
-    retailer <-->|"讀取頁面、套用或還原中性化"| content
-    panel <-->|"商品資料、優惠證據與比價結果"| content
-    panel <-->|"AI 請求與回放管理"| worker
-    content -->|"瀏覽、規格變更與購物按鈕事件"| worker
-    panel <-->|"預算與設定"| storage
-    worker <-->|"儲存與載入回放"| storage
-    worker <-->|"經同意的分析資料與模型回應"| models
-    panel <-->|"取得匯率、來源及日期"| fx
-    fx <-->|"查詢公開匯率"| sources
-```
+![Dehype redesign 架構與技術圖，顯示六站 adapters、Chrome 本機流程、選用 AI 與公開 USD／TWD 匯率服務](./img/architecture-redesign.svg)
 
 商品原價、預算金額和換算運算留在擴充功能內。公開匯率端點只提供 USD／TWD 匯率與時間資訊。回放分析只有在使用者同意並主動執行時，才會把摘要傳給 Gemini。
 

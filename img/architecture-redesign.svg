@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="865" viewBox="0 0 1500 865" role="img" aria-labelledby="title description">
+  <title id="title">Dehype redesign 架構與技術</title>
+  <desc id="description">購物者操作 Chrome 側邊欄。Content Script 和六個網站 adapters 擷取商品與搜尋資料，並執行可逆的中性化。共用邏輯處理需求、優惠和比價。MV3 Service Worker 維護本機回放，並依使用者設定與同意呼叫 AI。側邊欄向公開端點取得 USD/TWD 匯率與更新時間，在本機換算預算。</desc>
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r=".7" fill="#b5a78b" opacity=".26"/>
+    </pattern>
+    <marker id="main" markerWidth="9" markerHeight="9" refX="9" refY="4.5" orient="auto">
+      <path d="M0 0 9 4.5 0 9Z" fill="#ad4828"/>
+    </marker>
+    <marker id="main-back" markerWidth="9" markerHeight="9" refX="0" refY="4.5" orient="auto">
+      <path d="M9 0 0 4.5 9 9Z" fill="#ad4828"/>
+    </marker>
+    <marker id="optional" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto">
+      <path d="M0 0 8 4 0 8Z" fill="#795c86"/>
+    </marker>
+    <style>
+      text { font-family: ui-monospace, Menlo, Consolas, "PingFang TC", "Noto Sans CJK TC", "Microsoft JhengHei", monospace; fill: #29251e; }
+      .heading { font-size: 31px; font-weight: 700; }
+      .subtitle { font-size: 15px; fill: #595043; }
+      .boundary-label { font-size: 14px; font-weight: 700; fill: #79501f; }
+      .site-label { fill: #903e32; }
+      .card { stroke-width: 2; }
+      .outside { fill: #ebe8df; stroke: #776d5f; }
+      .ui { fill: #e7ece7; stroke: #207681; }
+      .logic { fill: #e6ebe0; stroke: #36744d; }
+      .storage { fill: #ece6ea; stroke: #795c86; }
+      .card-title { font-size: 17px; font-weight: 700; text-anchor: middle; }
+      .detail { font-size: 13px; fill: #595043; text-anchor: middle; }
+      .note { font-size: 12px; fill: #3b6850; text-anchor: middle; }
+      .outside-note { fill: #675d50; }
+      .edge { fill: none; stroke: #ad4828; stroke-width: 3; marker-end: url(#main); }
+      .two-way { marker-start: url(#main-back); }
+      .aux { fill: none; stroke: #795c86; stroke-width: 2; stroke-dasharray: 6 5; marker-end: url(#optional); }
+      .edge-label { font-size: 11px; fill: #654934; text-anchor: middle; }
+      .tag { fill: #faf7ef; }
+    </style>
+  </defs>
+
+  <path fill="#f1ede3" d="M0 0h1500v865H0z"/>
+  <path fill="url(#grid)" d="M0 0h1500v865H0z"/>
+  <text x="40" y="51" class="heading">Dehype redesign</text>
+  <text x="41" y="78" class="subtitle">架構與技術 · Chrome Manifest V3 · TypeScript · Vite</text>
+
+  <rect x="256" y="244" width="1204" height="546" rx="18" fill="#ad7926" fill-opacity=".045" stroke="#a7762e" stroke-width="1.6" stroke-dasharray="12 6"/>
+  <rect x="272" y="254" width="238" height="24" rx="4" class="tag"/>
+  <text x="282" y="271" class="boundary-label">Chrome 擴充功能（本機優先）</text>
+
+  <rect x="24" y="506" width="213" height="218" rx="14" fill="#b45633" fill-opacity=".035" stroke="#ad5449" stroke-width="1.5" stroke-dasharray="7 5"/>
+  <rect x="34" y="516" width="193" height="24" rx="4" class="tag"/>
+  <text x="43" y="533" class="boundary-label site-label">外部網頁邊界</text>
+
+  <!-- Route arrows behind the nodes and labels. -->
+  <path class="edge" d="M223 357H287"/>
+  <path class="edge two-way" d="M544 357H684"/>
+  <path class="edge two-way" d="M940 357H1088"/>
+  <path class="edge two-way" d="M1249 423V550"/>
+  <path class="edge two-way" d="M370 423V524Q370 532 378 532H1052Q1060 532 1060 524V400H1088"/>
+  <path class="edge" d="M1088 622H940"/>
+  <path class="edge" d="M684 622H544"/>
+  <path class="edge" d="M287 622H223"/>
+  <path class="aux" d="M1249 695V751Q1249 760 1239 760H140Q130 760 130 750V695"/>
+  <path class="aux" d="M520 288V200"/>
+  <path class="aux" d="M813 288V220H1215V200"/>
+  <path class="aux" d="M544 149H684"/>
+  <path class="aux" d="M812 423V451"/>
+  <path class="aux" d="M414 423V474Q414 482 422 482H684"/>
+
+  <g>
+    <rect x="287" y="98" width="257" height="102" rx="9" class="card outside"/>
+    <text x="415" y="130" class="card-title">公開匯率端點</text>
+    <text x="415" y="154" class="detail">Dehype · USD ↔ TWD</text>
+    <text x="415" y="179" class="note outside-note">回傳匯率、來源與時間</text>
+  </g>
+  <g>
+    <rect x="684" y="98" width="256" height="102" rx="9" class="card outside"/>
+    <text x="812" y="130" class="card-title">匯率資料來源</text>
+    <text x="812" y="154" class="detail">台灣央行 · 官方收盤匯率</text>
+    <text x="812" y="179" class="note outside-note">Frankfurter 備援</text>
+  </g>
+  <g>
+    <rect x="1020" y="98" width="390" height="102" rx="9" class="card outside"/>
+    <text x="1215" y="130" class="card-title">AI Providers</text>
+    <text x="1215" y="154" class="detail">OpenAI · Gemini · Claude</text>
+    <text x="1215" y="179" class="note outside-note">選用服務 · 回放分析使用 Gemini</text>
+  </g>
+
+  <g>
+    <rect x="37" y="312" width="186" height="90" rx="9" class="card outside"/>
+    <text x="130" y="350" class="card-title">網購使用者</text>
+    <text x="130" y="376" class="detail">Chrome 使用者</text>
+  </g>
+  <g>
+    <rect x="287" y="288" width="257" height="135" rx="9" class="card ui"/>
+    <text x="415" y="330" class="card-title">Dehype Side Panel</text>
+    <text x="415" y="355" class="detail">頁面中性化 · 需求比對 · 站內比價</text>
+    <text x="415" y="378" class="detail">決策回放 · 優惠檢查</text>
+    <text x="415" y="403" class="note">使用者操作 · 本機預算換算</text>
+  </g>
+  <g>
+    <rect x="684" y="288" width="256" height="135" rx="9" class="card logic"/>
+    <text x="812" y="330" class="card-title">MV3 Service Worker</text>
+    <text x="812" y="355" class="detail">訊息路由 · 購物互動事件</text>
+    <text x="812" y="378" class="detail">回放記錄 · 選用 AI 請求</text>
+    <text x="812" y="403" class="note">Chrome 擴充功能背景服務</text>
+  </g>
+  <g>
+    <rect x="1088" y="288" width="322" height="135" rx="9" class="card logic"/>
+    <text x="1249" y="330" class="card-title">Content Script</text>
+    <text x="1249" y="355" class="detail">讀取可見商品資料 · 監看規格與價格</text>
+    <text x="1249" y="378" class="detail">收集支援的購物互動事件</text>
+    <text x="1249" y="403" class="note">商品頁與搜尋結果</text>
+  </g>
+  <g>
+    <rect x="684" y="451" width="256" height="69" rx="9" class="card storage"/>
+    <text x="812" y="480" class="card-title">chrome.storage.local</text>
+    <text x="812" y="503" class="detail">需求 · 設定 · 決策回放</text>
+  </g>
+
+  <g>
+    <rect x="37" y="550" width="186" height="145" rx="9" class="card outside"/>
+    <text x="130" y="586" class="card-title">零售網站</text>
+    <text x="130" y="612" class="detail">Temu · 蝦皮 · momo</text>
+    <text x="130" y="635" class="detail" style="font-size: 12px">PChome · Amazon · eBay</text>
+    <text x="130" y="669" class="note outside-note">商品頁 · 站內搜尋</text>
+  </g>
+  <g>
+    <rect x="287" y="550" width="257" height="145" rx="9" class="card ui"/>
+    <text x="415" y="591" class="card-title">Neutral Rebuild</text>
+    <text x="415" y="618" class="detail">保留商品事實 · 弱化促購干擾</text>
+    <text x="415" y="641" class="detail">選用 AI 文案改寫</text>
+    <text x="415" y="671" class="note">可還原原始購物頁</text>
+  </g>
+  <g>
+    <rect x="684" y="550" width="256" height="145" rx="9" class="card logic"/>
+    <text x="812" y="591" class="card-title">決策與分析核心</text>
+    <text x="812" y="618" class="detail">需求比對 · 站內比價</text>
+    <text x="812" y="641" class="detail">優惠證據核對 · 回放資料</text>
+    <text x="812" y="671" class="note">共用規則與資料模型</text>
+  </g>
+  <g>
+    <rect x="1088" y="550" width="322" height="145" rx="9" class="card logic"/>
+    <text x="1249" y="591" class="card-title">Site Adapters</text>
+    <text x="1249" y="618" class="detail">各站 DOM 選擇器 · 商品與優惠擷取</text>
+    <text x="1249" y="641" class="detail">規格、幣別與標價正規化</text>
+    <text x="1249" y="671" class="note">六個網站共用產品資料模型</text>
+  </g>
+
+  <g>
+    <rect x="470" y="221" width="99" height="20" rx="4" class="tag"/>
+    <text x="519" y="235" class="edge-label">換算時查詢匯率</text>
+    <rect x="932" y="210" width="166" height="20" rx="4" class="tag"/>
+    <text x="1015" y="224" class="edge-label">依使用者設定與同意傳送</text>
+    <rect x="559" y="331" width="110" height="20" rx="4" class="tag"/>
+    <text x="614" y="345" class="edge-label">功能請求與結果</text>
+    <rect x="953" y="331" width="123" height="20" rx="4" class="tag"/>
+    <text x="1014" y="345" class="edge-label">分頁訊息與回放事件</text>
+    <rect x="560" y="454" width="112" height="20" rx="4" class="tag"/>
+    <text x="616" y="468" class="edge-label">購物需求與設定</text>
+    <rect x="950" y="504" width="101" height="20" rx="4" class="tag"/>
+    <text x="1000" y="518" class="edge-label">直接讀取分頁</text>
+    <rect x="828" y="427" width="117" height="20" rx="4" class="tag"/>
+    <text x="887" y="441" class="edge-label">本機資料讀寫</text>
+    <rect x="956" y="592" width="116" height="20" rx="4" class="tag"/>
+    <text x="1014" y="606" class="edge-label">正規化商品資料</text>
+    <rect x="553" y="592" width="122" height="20" rx="4" class="tag"/>
+    <text x="614" y="606" class="edge-label">商品事實與清理結果</text>
+    <rect x="518" y="737" width="191" height="20" rx="4" class="tag"/>
+    <text x="613" y="751" class="edge-label">讀取商品頁與站內搜尋結果</text>
+  </g>
+
+  <path class="edge" d="M40 826H82"/>
+  <text x="95" y="831" class="subtitle">主要頁面與擴充功能流程</text>
+  <path class="aux" d="M355 826H397"/>
+  <text x="410" y="831" class="subtitle">資料存取或選用服務</text>
+  <text x="1460" y="831" class="subtitle" text-anchor="end">匯率換算使用本機的價格與預算</text>
+</svg>
