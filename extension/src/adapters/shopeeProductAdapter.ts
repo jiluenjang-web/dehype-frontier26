@@ -1,6 +1,6 @@
 import { parseTaiwanProductUrl, readTaiwanProduct, visibleProductText } from "./taiwanProductReader";
 
-const productSummary = '.product-briefing, section.card:has(h1.auau1S), [itemtype$="/Product"]';
+export const shopeeProductSummary = '.product-briefing, section.card:has(h1.auau1S), [itemtype$="/Product"]';
 const voucherDetails = '.voucher-ticket-list__list [data-testid="voucher-card"]';
 
 export function isShopeeOrigin(url: URL): boolean {
@@ -14,14 +14,14 @@ export function isShopeeProductPage(pageUrl: string): boolean {
 }
 
 export function extractShopeeProductPreview(document: Document) {
-  const summary = document.querySelector(productSummary);
+  const summary = document.querySelector(shopeeProductSummary);
   const details = Array.from(summary?.querySelectorAll(voucherDetails) ?? []);
   const hasVisibleDetails = details.some((card) => {
     const subtitle = card.querySelector('[data-testid="vcSubtitle"]');
     return subtitle ? Boolean(visibleProductText(subtitle)) : false;
   });
   return readTaiwanProduct(document, "shopee", {
-    summary: productSummary,
+    summary: shopeeProductSummary,
     headings: "h1",
     selectedVariants: 'button.selection-box-selected, .product-variation[aria-pressed="true"], .product-variation--selected, [role="radiogroup"] [aria-checked="true"]',
     prices: '.pyzxvq, [itemprop="price"], [data-testid="price"]',

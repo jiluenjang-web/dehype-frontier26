@@ -1,4 +1,6 @@
-import { isTaiwanRetailOrigin, readPromotionPage, temuProductAdapter as productAdapter } from "../adapters/promotionPageAdapters";
+import { isTaiwanRetailOrigin, readPromotionPage, taiwanProductRetailer, temuProductAdapter as productAdapter } from "../adapters/promotionPageAdapters";
+import { findTaiwanNeutralRoot, findTaiwanNeutralizationTargets } from "../adapters/taiwanNeutralization";
+import type { TaiwanRetailer } from "../shared/structuredOffers";
 import { AUDIT_REQUEST, type AuditSnapshot } from "../shared/promotionAudit";
 import { TemuSearchAdapter } from "../adapters/temuSearchAdapter";
 import {
@@ -67,6 +69,7 @@ type ContentResponse =
 let activeRebuild: InlineRebuildHandle | undefined;
 let activeResponse: RebuildCurrentProductResponse | undefined;
 let stopNavigationMonitor: (() => void) | undefined;
+let activeRebuildUrl: string | undefined;
 let pendingNeedMatchTimer: number | undefined;
 let lastNeedMatchSignature = "";
 let lastObservedUrl =
@@ -131,8 +134,12 @@ export async function waitForCurrentProduct(
 }
 
 export async function rebuildCurrentProduct(): Promise<ContentResponse> {
+  if (activeRebuildUrl !== undefined && activeRebuildUrl !== window.location.href) restoreCurrentProduct();
   if (activeResponse && activeRebuild?.targetsAreConnected()) return activeResponse;
   if (activeRebuild) restoreCurrentProduct();
+
+  const retailer = taiwanProductRetailer(window.location.href);
+  if (retailer) return rebuildTaiwanProduct(retailer);
 
   const productInfo = await waitForCurrentProduct(document);
   if (!productInfo) {
@@ -206,9 +213,45 @@ export function restoreCurrentProduct(): RestoreCurrentProductResponse {
   activeRebuild?.restore();
   activeRebuild = undefined;
   activeResponse = undefined;
+  activeRebuildUrl = undefined;
   stopNavigationMonitor?.();
   stopNavigationMonitor = undefined;
   return { type: "DEHYPE_RESTORE_CURRENT_PRODUCT_RESULT" };
+}
+
+function rebuildTaiwanProduct(retailer: TaiwanRetailer): ContentResponse {
+  const pageUrl = window.location.href;
+  const surface = findTaiwanNeutralRoot(document, retailer);
+  if (!surface) return errorResponse("rebuild", "商品頁尚未載入，請重新整理後再試。");
+  let rebuild: InlineRebuildHandle | undefined;
+  try {
+    const snapshot = readPromotionPage(document, pageUrl);
+    rebuild = applyInlineRebuild(document, undefined, {
+      source: "structural",
+      findNeutralizationTargets: () => findTaiwanNeutralizationTargets(surface, retailer),
+      preservedProductSurface: surface,
+      onRestore: restoreCurrentProduct,
+    });
+    if (rebuild.suppressedElementCount === 0) {
+      rebuild.restore();
+      return errorResponse("rebuild", "這個商品頁沒有辨識到可安全隱藏的促購區塊。");
+    }
+    const response: RebuildCurrentProductResponse = {
+      type: "DEHYPE_REBUILD_CURRENT_PRODUCT_RESULT",
+      productInfo: { name: { id: "dehype-preserved-product-name", value: snapshot.product } },
+      source: "structural",
+      appliedFields: [],
+      suppressedElementCount: rebuild.suppressedElementCount,
+      deemphasizedElementCount: 0,
+    };
+    activeRebuild = rebuild;
+    activeResponse = response;
+    startNavigationMonitor(pageUrl, surface);
+    return response;
+  } catch (error) {
+    rebuild?.restore();
+    return errorResponse("rebuild", error instanceof Error ? error.message : String(error));
+  }
 }
 
 export async function analyzeCurrentProductNeedMatch(
@@ -240,6 +283,7 @@ export function handleContentMessage(
   message: unknown,
   sendResponse: (response: ContentResponse) => void,
 ): boolean {
+  if (activeRebuildUrl !== undefined && activeRebuildUrl !== window.location.href) restoreCurrentProduct();
   if (typeof message === "object" && message !== null && "type" in message && message.type === AUDIT_REQUEST) {
     try {
       if (activeRebuild?.targetsAreConnected()) throw new Error("Restore the original page before checking promotion wording.");
@@ -252,24 +296,32 @@ export function handleContentMessage(
   if (!isContentScriptRequest(message)) return false;
 
   if (message.type === "DEHYPE_GET_PAGE_STATE") {
+    const localNeutralization = Boolean(taiwanProductRetailer(window.location.href));
     sendResponse({
       type: "DEHYPE_PAGE_STATE_RESULT",
       neutralized: Boolean(activeResponse && activeRebuild?.targetsAreConnected()),
       priceComparisonActive: !isTaiwanRetailOrigin(window.location.href) && sessionStorage.getItem(SEARCH_STATE_KEY) !== null,
-      supportedProduct: productAdapter.isSupportedPage(window.location.href),
+      supportedProduct: localNeutralization || productAdapter.isSupportedPage(window.location.href),
+      ...(localNeutralization && { localNeutralization }),
     });
     return false;
   }
-  if (isTaiwanRetailOrigin(window.location.href)) return false;
-
-  if (message.type === "DEHYPE_RETURN_FROM_SEARCH") {
-    returnFromSearch();
-    sendResponse({ type: "DEHYPE_PRICE_COMPARISON_ERROR", message: "Returning to the original product page." });
+  if (message.type === "DEHYPE_RESTORE_CURRENT_PRODUCT") {
+    sendResponse(restoreCurrentProduct());
     return false;
   }
 
-  if (message.type === "DEHYPE_RESTORE_CURRENT_PRODUCT") {
-    sendResponse(restoreCurrentProduct());
+  if (message.type === "DEHYPE_REBUILD_CURRENT_PRODUCT") {
+    void rebuildCurrentProduct().then(sendResponse);
+    return true;
+  }
+  if (isTaiwanRetailOrigin(window.location.href)) {
+    sendResponse({ type: "DEHYPE_PRICE_COMPARISON_ERROR", message: "Price comparison is available on Temu product pages." });
+    return false;
+  }
+  if (message.type === "DEHYPE_RETURN_FROM_SEARCH") {
+    returnFromSearch();
+    sendResponse({ type: "DEHYPE_PRICE_COMPARISON_ERROR", message: "Returning to the original product page." });
     return false;
   }
 
@@ -278,8 +330,7 @@ export function handleContentMessage(
     return true;
   }
 
-  void rebuildCurrentProduct().then(sendResponse);
-  return true;
+  return false;
 }
 
 export async function searchTemu(keyword: string): Promise<unknown> {
@@ -511,8 +562,9 @@ async function requestNeutralizedValues(
   throw new Error("The analysis service returned an invalid response.");
 }
 
-function startNavigationMonitor(pageUrl: string): void {
+function startNavigationMonitor(pageUrl: string, surface?: HTMLElement): void {
   stopNavigationMonitor?.();
+  activeRebuildUrl = pageUrl;
   const checkUrl = (): void => {
     if (
       window.location.href !== pageUrl ||
@@ -521,14 +573,31 @@ function startNavigationMonitor(pageUrl: string): void {
       restoreCurrentProduct();
       return;
     }
-    activeRebuild.neutralizeNewElements();
+    if (!surface) activeRebuild.neutralizeNewElements();
   };
   const observer = new MutationObserver(checkUrl);
   observer.observe(document.documentElement, { childList: true, subtree: true });
+  let pendingScan: number | undefined;
+  const surfaceObserver = surface ? new MutationObserver(() => {
+    if (pendingScan !== undefined) return;
+    pendingScan = window.setTimeout(() => {
+      pendingScan = undefined;
+      checkUrl();
+      activeRebuild?.neutralizeNewElements();
+    }, 50);
+  }) : undefined;
+  if (surface && surfaceObserver) {
+    surfaceObserver.observe(surface, {
+      childList: true, subtree: true, characterData: true, attributes: true,
+      attributeFilter: ["class", "hidden", "aria-hidden", "aria-label", "data-testid", "data-regression"],
+    });
+  }
   window.addEventListener("popstate", checkUrl);
   window.addEventListener("hashchange", checkUrl);
   stopNavigationMonitor = () => {
     observer.disconnect();
+    surfaceObserver?.disconnect();
+    if (pendingScan !== undefined) window.clearTimeout(pendingScan);
     window.removeEventListener("popstate", checkUrl);
     window.removeEventListener("hashchange", checkUrl);
   };

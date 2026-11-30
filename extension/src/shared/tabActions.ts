@@ -51,7 +51,7 @@ export async function sendMessageToActiveTab<Response>(
       response = await tabsApi.sendMessage(activeTab.id, message);
     } catch (injectionError) {
       throw new Error(
-        "Dehype could not connect to this tab. Reload the Temu page and try again. " +
+        "Dehype could not connect to this tab. Reload the product page and try again. " +
           errorMessage(injectionError),
         { cause: injectionError },
       );
@@ -97,7 +97,7 @@ function isMissingReceiverError(error: unknown): boolean {
 function readableConnectionError(error: unknown): Error {
   const message = errorMessage(error);
   return new Error(
-    message || "Dehype could not connect to this tab. Reload the Temu page and try again.",
+    message || "Dehype could not connect to this tab. Reload the product page and try again.",
     { cause: error },
   );
 }

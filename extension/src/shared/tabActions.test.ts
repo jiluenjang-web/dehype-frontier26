@@ -106,7 +106,7 @@ describe("side panel tab actions", () => {
         scriptingApi,
         { type: "DEHYPE_REBUILD_CURRENT_PRODUCT" },
       ),
-    ).rejects.toThrow("Reload the Temu page and try again");
+    ).rejects.toThrow("Reload the product page and try again");
   });
 
   it("does not inject for unrelated tab messaging errors", async () => {

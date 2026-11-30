@@ -54,8 +54,14 @@ verify outstanding requirements.
 
 Chrome loads the reader on supported product URL patterns for Shopee, momo and
 PChome 24h. It reads the visible product summary locally when requested. Account,
-activity, and checkout pages are outside automatic reading. The other shopping
-tools remain Temu features.
+activity, and checkout pages are outside automatic reading.
+
+On these three retailers, **Neutralize this page** hides recognized promotional
+blocks and urgency cues in the product area. Product data, selected options,
+delivery information and purchase controls remain part of the original page.
+**Restore original page** brings back the hidden blocks so you can inspect offer
+wording in Promotion check. This mode runs on-device without an AI provider.
+On-page Need Match, price comparison and Decision Replay still run on Temu.
 
 ### Run the demo
 

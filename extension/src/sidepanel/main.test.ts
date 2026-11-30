@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GetPageStateResponse } from "../shared/productInfo";
 
 const sidepanelHtml = readFileSync(
   resolve(process.cwd(), "extension/src/sidepanel/index.html"),
@@ -14,13 +15,13 @@ describe("Dehype side panel", () => {
     areaName: string,
   ) => void;
   let messageListener: (message: unknown) => void = () => {};
-  let pageState = {
+  let pageState: GetPageStateResponse = {
     type: "DEHYPE_PAGE_STATE_RESULT",
     neutralized: false,
     priceComparisonActive: false,
     supportedProduct: true,
   };
-  const tabsSendMessage = vi.fn(async (_tabId: number, message: { type?: string }) =>
+  const tabsSendMessage = vi.fn(async (_tabId: number, message: { type?: string }): Promise<unknown> =>
     message.type === "DEHYPE_GET_PAGE_STATE" ? pageState : undefined,
   );
   const storage = {
@@ -83,6 +84,25 @@ describe("Dehype side panel", () => {
       expect(button("#neutralize-button").textContent).toBe("Restore original page"),
     );
     expect(element("#neutralize-state").textContent).toBe("Neutralized ✓");
+  });
+
+  it("runs local retailer neutralization and restore without saving provider settings", async () => {
+    pageState.localNeutralization = true;
+    await import("./main.js");
+    await vi.waitFor(() => expect(button("#neutralize-button").hidden).toBe(false));
+    expect(button("#compare-prices-button").disabled).toBe(true);
+    tabsSendMessage.mockResolvedValueOnce({
+      type: "DEHYPE_REBUILD_CURRENT_PRODUCT_RESULT",
+      productInfo: { name: { id: "preserved", value: "保溫杯" } },
+      source: "structural", appliedFields: [], suppressedElementCount: 2, deemphasizedElementCount: 0,
+    });
+    button("#neutralize-button").click();
+    await vi.waitFor(() => expect(button("#neutralize-button").textContent).toBe("Restore original page"));
+    expect(storage.set).not.toHaveBeenCalled();
+    tabsSendMessage.mockResolvedValueOnce({ type: "DEHYPE_RESTORE_CURRENT_PRODUCT_RESULT" });
+    button("#neutralize-button").click();
+    await vi.waitFor(() => expect(button("#neutralize-button").textContent).toBe("Neutralize this page"));
+    expect(button("#compare-prices-button").disabled).toBe(true);
   });
 
   it("navigates between home, User Need, and settings without stacking views", async () => {

@@ -90,6 +90,7 @@ export interface GetPageStateResponse {
   neutralized: boolean;
   priceComparisonActive: boolean;
   supportedProduct: boolean;
+  localNeutralization?: boolean;
 }
 
 export interface PriceComparisonRequest {
@@ -309,7 +310,9 @@ export function isRebuildCurrentProductResponse(
     isProductInfo(value.productInfo) &&
     (value.source === "structural" || value.source === "model") &&
     Array.isArray(value.appliedFields) &&
-    value.appliedFields.length > 0 &&
+    (value.appliedFields.length > 0 ||
+      (value.source === "structural" &&
+        typeof value.suppressedElementCount === "number" && value.suppressedElementCount > 0)) &&
     value.appliedFields.every(
       (field) =>
         typeof field === "string" &&

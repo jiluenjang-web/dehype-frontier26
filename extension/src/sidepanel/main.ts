@@ -38,6 +38,7 @@ import {
 } from "./userNeed.js";
 
 import { bindPromotionAudit } from "./promotionAudit.js";
+import { taiwanProductRetailer } from "../adapters/promotionPageAdapters";
 
 type ViewName = "home" | "needs" | "prices" | "settings" | "audit";
 bindPromotionAudit();
@@ -92,6 +93,7 @@ let needMatchViewRevision = 0;
 let priceComparisonRevision = 0;
 let currentView: ViewName = "home";
 let isNeutralized = false;
+let localNeutralization = false;
 let previousProvider = providerInput.value;
 
 for (const target of document.querySelectorAll<HTMLElement>("[data-view-target]")) {
@@ -257,6 +259,7 @@ function showView(view: ViewName): void {
 }
 
 async function initializePageState(): Promise<void> {
+  localNeutralization = false;
   setProductAvailability("checking");
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -264,11 +267,14 @@ async function initializePageState(): Promise<void> {
       setProductAvailability("unsupported");
       return;
     }
+    const tabUrl = typeof tab.url === "string" ? tab.url : "";
+    localNeutralization = Boolean(taiwanProductRetailer(tabUrl));
     try {
       const response: unknown = await chrome.tabs.sendMessage(tab.id, {
         type: "DEHYPE_GET_PAGE_STATE",
       });
       if (isPageStateResponse(response)) {
+        localNeutralization = response.localNeutralization === true || localNeutralization;
         if (!response.supportedProduct) setProductAvailability("unsupported");
         else {
           setProductAvailability("supported");
@@ -281,7 +287,7 @@ async function initializePageState(): Promise<void> {
       // neutralized after the action injects the current content script.
     }
     setProductAvailability(
-      typeof tab.url === "string" && isSupportedTemuProductUrl(tab.url)
+      localNeutralization || isSupportedTemuProductUrl(tabUrl)
         ? "supported"
         : "unsupported",
     );
@@ -294,6 +300,8 @@ function setProductAvailability(
   availability: "checking" | "supported" | "unsupported",
 ): void {
   neutralizeButton.hidden = availability !== "supported";
+  comparePricesButton.disabled = localNeutralization;
+  comparePricesButton.title = localNeutralization ? "Price comparison is available on Temu product pages." : "";
   if (availability === "checking") {
     neutralizeState.textContent = "Checking";
     neutralizeHeading.textContent = "Checking the current page";
@@ -303,7 +311,7 @@ function setProductAvailability(
     neutralizeCard.dataset.state = "unavailable";
     neutralizeState.textContent = "Unavailable";
     neutralizeHeading.textContent = "Open a supported product";
-    neutralizeDescription.textContent = "Neutralize appears on supported Temu product pages.";
+    neutralizeDescription.textContent = "Open a Temu, Shopee Taiwan, momo, or PChome 24h product page.";
   } else {
     setNeutralized(isNeutralized);
   }
@@ -318,7 +326,7 @@ async function toggleNeutralize(): Promise<void> {
       setNeutralized(false);
       setStatus("Original product page restored.", "success");
     } else {
-      await saveCurrentSettings({ allowStructuralFallback: true });
+      if (!localNeutralization) await saveCurrentSettings({ allowStructuralFallback: true });
       await sendMessageToActiveTab(chrome.tabs, chrome.scripting, { type: "DEHYPE_REBUILD_CURRENT_PRODUCT" });
       setNeutralized(true);
       setStatus("Promotional pressure reduced on this page.", "success");
@@ -335,7 +343,9 @@ function setNeutralized(neutralized: boolean): void {
   neutralizeCard.dataset.state = neutralized ? "neutralized" : "ready";
   neutralizeState.textContent = neutralized ? "Neutralized ✓" : "Ready";
   neutralizeHeading.textContent = neutralized ? "Pressure reduced. Facts remain." : "Quiet this product page";
-  neutralizeDescription.textContent = neutralized ? "Continue comparing, or restore the original page at any time." : "Remove urgency and promotional pressure without hiding the product itself.";
+  neutralizeDescription.textContent = neutralized ? "You can restore the original page at any time."
+    : localNeutralization ? "Hide identified promotions locally while keeping prices, options, and purchase controls."
+    : "Remove urgency and promotional pressure without hiding the product itself.";
   neutralizeButton.textContent = neutralized ? "Restore original page" : "Neutralize this page";
 }
 
@@ -528,7 +538,7 @@ function setBusy(busy: boolean): void {
   saveButton.disabled = busy || !isEditing;
   editButton.disabled = busy || isEditing || !hasSavedValue;
   resetButton.disabled = busy;
-  comparePricesButton.disabled = busy;
+  comparePricesButton.disabled = busy || localNeutralization;
   refreshPricesButton.disabled = busy;
   neutralizeButton.disabled = busy;
   saveSettingsButton.disabled = busy;
@@ -653,7 +663,8 @@ function isPageStateResponse(value: unknown): value is GetPageStateResponse {
     value.type === "DEHYPE_PAGE_STATE_RESULT" &&
     typeof value.neutralized === "boolean" &&
     typeof value.priceComparisonActive === "boolean" &&
-    typeof value.supportedProduct === "boolean";
+    typeof value.supportedProduct === "boolean" &&
+    (value.localNeutralization === undefined || typeof value.localNeutralization === "boolean");
 }
 
 function isSupportedTemuProductUrl(value: string): boolean {

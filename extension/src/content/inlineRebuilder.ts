@@ -49,6 +49,7 @@ interface InlineRebuildOptions {
   fallbackReason?: string;
   findNeutralizationTargets: () => NeutralizationTarget[];
   neutralLayoutRoot?: HTMLElement;
+  preservedProductSurface?: HTMLElement;
   onRestore: () => void;
 }
 
@@ -59,7 +60,7 @@ interface InlineRebuildOptions {
  */
 export function applyInlineRebuild(
   sourceDocument: Document,
-  productInfo: ProductInfo,
+  productInfo: ProductInfo | undefined,
   options: InlineRebuildOptions,
 ): InlineRebuildHandle {
   const replacements: ReplacementEntry[] = [];
@@ -79,15 +80,11 @@ export function applyInlineRebuild(
     : undefined;
   layoutRoot?.setAttribute(LAYOUT_ROOT_MARKER, "true");
   const layoutWidth = layoutRoot?.getBoundingClientRect().width;
-  const style = createPageStyle(sourceDocument, layoutWidth);
+  const style = createPageStyle(sourceDocument, layoutWidth, !options.preservedProductSurface);
 
-  applyPriceSummary(
-    sourceDocument,
-    productInfo,
-    replacements,
-    usedSources,
-    appliedFields,
-  );
+  if (productInfo) {
+    applyPriceSummary(sourceDocument, productInfo, replacements, usedSources, appliedFields);
+  }
 
   for (const field of PRODUCT_INFO_FIELDS) {
     if (
@@ -98,7 +95,7 @@ export function applyInlineRebuild(
     ) {
       continue;
     }
-    const productElement = productInfo[field];
+    const productElement = productInfo?.[field];
     if (!productElement) continue;
 
     const source = findMarkedElement(sourceDocument, productElement.id);
@@ -251,7 +248,7 @@ export function applyInlineRebuild(
       replacements.every(
         ({ source, replacement }) =>
           source.isConnected && (replacement?.isConnected ?? true),
-      ) && (layoutRoot?.isConnected ?? true),
+      ) && (layoutRoot?.isConnected ?? true) && (options.preservedProductSurface?.isConnected ?? true),
     neutralizeNewElements,
     restore: () => {
       if (restored) return;
@@ -422,6 +419,7 @@ function applyPriceSummary(
 function createPageStyle(
   sourceDocument: Document,
   layoutWidth?: number,
+  freezePageMotion = true,
 ): HTMLStyleElement {
   sourceDocument.getElementById(STYLE_ID)?.remove();
   const style = sourceDocument.createElement("style");
@@ -436,6 +434,7 @@ function createPageStyle(
       margin-inline: auto !important;
       float: none !important;
     }
+    ${freezePageMotion ? `
     html[${NEUTRAL_MODE_MARKER}="true"] body *,
     html[${NEUTRAL_MODE_MARKER}="true"] body *::before,
     html[${NEUTRAL_MODE_MARKER}="true"] body *::after {
@@ -443,6 +442,7 @@ function createPageStyle(
       transition: none !important;
       scroll-behavior: auto !important;
     }
+    ` : ""}
     [${REPLACEMENT_MARKER}], [data-dehype-price-summary] {
       max-width: 100% !important;
       border: 0 !important;

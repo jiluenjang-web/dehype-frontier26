@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { findTaiwanNeutralRoot, findTaiwanNeutralizationTargets } from "../adapters/taiwanNeutralization";
+import type { TaiwanRetailer } from "../shared/structuredOffers";
+import { applyInlineRebuild } from "./inlineRebuilder";
+
+const retailPages: [TaiwanRetailer, string][] = [
+  ["shopee", `<section class="card">
+    <h1 class="auau1S">手機殼</h1><div class="pyzxvq">$239</div>
+    <button class="selection-box-selected">15 Pro</button>
+    <div class="mini-vouchers" id="offer"><h2>賣場優惠券</h2><button>領取</button></div>
+    <section id="more"><h2>促銷組合</h2><p>2 件折 $15</p></section>
+    <section id="shipping"><h2>運送</h2><p>運費 $0 起</p></section>
+    <button id="purchase">直接購買</button></section>`],
+  ["momo", `<main><div><div data-testid="goods-info"><div data-testid="goods-name-content">寵物餐盒</div></div>
+    <div data-testid="price-primary-row"><span class="font-price">759</span></div>
+    <div class="py-5"><div id="offer">折價券：滿額折 $50</div>
+      <a id="more" href="/edm/card.jsp">刷mo卡享3%，回饋上限翻倍</a>
+      <div id="exclusion">折價券：特惠商品，不適用折價券</div></div>
+    <select id="variant"><option selected>雞肉口味</option></select>
+    <div id="shipping">快速到貨</div><button id="purchase">加入購物車</button></div></main>`],
+  ["pchome", `<main><section data-regression="prod_info"><h1>電動工具</h1>
+    <div data-regression="prod_price"><span data-regression="prod_redPrice">$188</span></div>
+    <div id="offer" data-regression="prod_discount"><p data-regression="prod_discount_title">滿額享 88 折</p></div>
+    <div id="more" data-regression="prod_promotions"><p data-regression="prod_promoItem">登錄送 P 幣</p></div>
+    <div id="shipping">24h 到貨</div><button id="purchase" data-regression="product_button_buyNow">立即購買</button>
+    </section></main>`],
+];
+
+describe("Taiwan retailer local neutralization", () => {
+  it.each(retailPages)("hides and restores %s promotional surfaces without mutating product controls", (retailer, html) => {
+    document.body.innerHTML = html;
+    const root = findTaiwanNeutralRoot(document, retailer)!;
+    const before = root.outerHTML;
+    const purchase = root.querySelector("#purchase");
+    const restore = applyInlineRebuild(document, undefined, {
+      source: "structural",
+      preservedProductSurface: root,
+      findNeutralizationTargets: () => findTaiwanNeutralizationTargets(root, retailer),
+      onRestore: () => {},
+    });
+    expect(restore.suppressedElementCount).toBe(2);
+    for (const selector of ["#offer", "#more"]) expect(getComputedStyle(root.querySelector(selector)!).display).toBe("none");
+    expect(root.querySelector("#purchase")).toBe(purchase);
+    for (const selector of ["#shipping", "#purchase", "#exclusion", "#variant"]) {
+      const element = root.querySelector(selector);
+      if (element) expect(getComputedStyle(element).display).not.toBe("none");
+    }
+    expect(restore.appliedFields).toEqual([]);
+    restore.restore();
+    expect(root.outerHTML).toBe(before);
+  });
+
+  it("leaves purchase controls visible even when a promotional selector matches their container", () => {
+    document.body.innerHTML = `<section class="card"><h1 class="auau1S">手機殼</h1>
+      <section class="mini-vouchers"><button aria-label="立即購買"><svg></svg></button></section>
+      <div data-testid="promotion-countdown">倒數 10 秒</div>
+    </section>`;
+    const root = findTaiwanNeutralRoot(document, "shopee")!;
+    const targets = findTaiwanNeutralizationTargets(root, "shopee");
+    expect(targets.map(({ reason }) => reason)).toEqual(["countdown"]);
+  });
+});

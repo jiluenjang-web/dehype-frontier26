@@ -1,4 +1,5 @@
 import type { AuditSnapshot } from "../shared/promotionAudit";
+import type { TaiwanRetailer } from "../shared/structuredOffers";
 import { extractShopeeProductPreview, isShopeeOrigin, isShopeeProductPage } from "./shopeeProductAdapter";
 import { extractMomoProductPreview, isMomoOrigin, isMomoProductPage } from "./momoProductAdapter";
 import { extractPchomeProductPreview, isPchomeOrigin, isPchomeProductPage } from "./pchomeProductAdapter";
@@ -25,6 +26,13 @@ const adapters: PromotionPageAdapter[] = [
 export function isTaiwanRetailOrigin(pageUrl: string): boolean {
   const url = parseTaiwanProductUrl(pageUrl);
   return url !== null && (isShopeeOrigin(url) || isMomoOrigin(url) || isPchomeOrigin(url));
+}
+
+export function taiwanProductRetailer(url: string): TaiwanRetailer | undefined {
+  if (isShopeeProductPage(url)) return "shopee";
+  if (isMomoProductPage(url)) return "momo";
+  if (isPchomeProductPage(url)) return "pchome";
+  return undefined;
 }
 
 export function readPromotionPage(document: Document, url: string): AuditSnapshot {

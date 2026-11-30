@@ -1,5 +1,7 @@
 import { parseTaiwanProductUrl, readTaiwanProduct } from "./taiwanProductReader";
 
+export const momoProductSummary = 'div:has(> [data-testid="goods-info"]), #goodsDetail, .goodsDetail, .prdDetail, [itemtype$="/Product"], [data-testid="product-summary"]';
+
 export function isMomoOrigin(url: URL): boolean {
   return url.hostname === "www.momoshop.com.tw" || url.hostname === "m.momoshop.com.tw";
 }
@@ -14,7 +16,7 @@ export function isMomoProductPage(pageUrl: string): boolean {
 
 export function extractMomoProductPreview(document: Document) {
   return readTaiwanProduct(document, "momo", {
-    summary: 'div:has(> [data-testid="goods-info"]), #goodsDetail, .goodsDetail, .prdDetail, [itemtype$="/Product"], [data-testid="product-summary"]',
+    summary: momoProductSummary,
     headings: '[data-testid="goods-name-content"], h1, .prdName',
     selectedVariants: '[role="radiogroup"] [aria-checked="true"], .prdSpec [aria-pressed="true"], [data-testid="product-variant"][aria-selected="true"]',
     prices: '[data-testid="price-primary-row"] .font-price, [itemprop="price"], [data-testid="price"], .prdPrice .price',
