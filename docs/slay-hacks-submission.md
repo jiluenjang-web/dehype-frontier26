@@ -9,10 +9,12 @@ claims and shows the product-page text behind each result.
 seeing which variant, order value, or location qualifies.
 
 **What we built** A Temu adapter collects relevant offer phrases and visible
-terms. An optional language model classifies the phrases into discount,
-coupon, and shipping claims. The extension checks its structured output and
-uses local rules to evaluate the evidence. The product page stays untouched
-while checking. Users choose whether to share offer phrases with their provider.
+terms. An optional language model classifies discount, coupon and shipping
+claims and extracts verbatim variant, spend and eligibility clauses. The
+extension validates the quotes and checks whether the selected variant's
+displayed price pair supports the advertised discount. Price history and account
+eligibility remain unknown. Users choose whether to share offer phrases with
+their provider.
 
 **Prior work** The existing MIT-licensed Dehype extension, at commit
 `10cec2f`, already contained Neutralize, User Need, price comparison, and
@@ -27,10 +29,31 @@ provider classification, and reproducible sample pages.
    the item-specific evidence.
 3. Run the coupon sample. Capture the selected variant, minimum order and
    the conditions label.
-4. Run the discount sample. Show the missing reference price explanation.
-5. With a configured provider, show the explicit opt-in and method label.
-   Use synthetic examples. Keep the provider key and settings out of the frame.
+4. Compare the two discount samples. Show why one lacks evidence and why
+   `US$50 → US$24` supports the displayed 52% claim.
+5. Run the coupon eligibility sample with AI off, then repeat with a
+   configured provider. Show the verbatim variant, minimum-spend and customer
+   clauses. Keep credentials out of the frame.
 
 Before submitting, add the actual contributors and their roles, working demo
 or video link, screenshots, and a repository link that the judges can access.
 Confirm eligibility to reuse the pre-event baseline with the organizer.
+
+## Organizer question
+
+**Subject** SLAY HACKS eligibility for a new feature built on an existing extension
+
+Hi SLAY HACKS team,
+
+We're preparing an entry based on Dehype, a MIT-licensed Chrome extension
+whose v1 was completed in September 2026. During the SLAY HACKS development
+period we built the Promotion check workflow, including AI extraction of
+verbatim promotional conditions, evidence cards and selected-variant discount
+checks.
+
+May we submit the new functionality while retaining the existing extension as
+a disclosed base? We can include the baseline commit, a description of what
+was built during the event, and credits for the original and current work.
+
+Thanks,
+The Dehype team

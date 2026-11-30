@@ -6,8 +6,11 @@ export const promotionKinds = ["discount", "coupon", "shipping"] as const;
 export type PromotionKind = typeof promotionKinds[number];
 export type AuditStatus = "supported" | "conditional" | "insufficient";
 export type AuditLine = { role: "claim" | "detail"; text: string };
-export type AuditSnapshot = { product: string; variant?: string; lines: AuditLine[] };
-export type PromotionCandidate = { line: number; kind: PromotionKind };
+export type VariantPrices = { reference: string; current: string };
+export type AuditSnapshot = { product: string; variant?: string; lines: AuditLine[]; prices?: VariantPrices };
+const termKinds = ["variant", "minimumSpend", "customerEligibility"] as const;
+type OfferTerm = { field: typeof termKinds[number]; quote: string };
+export type PromotionCandidate = { line: number; kind: PromotionKind; terms?: OfferTerm[] };
 export type AuditResult = PromotionCandidate & {
   status: AuditStatus;
   evidence: string[];
@@ -17,7 +20,7 @@ export type AuditResult = PromotionCandidate & {
 const patterns: Record<PromotionKind, RegExp> = {
   discount: /\d\s*%|\bdiscount\b|\bmarkdown\b|折扣|特價|特价|降價|降价/i,
   coupon: /\bcoupons?\b|\bvouchers?\b|\bpromo code\b|優惠券|优惠券|折價券|領券|领券/i,
-  shipping: /\b(?:shipping|delivery)\b|免運|免运|包郵|包邮|運費|运费/i,
+  shipping: /\b(?:shipping|delivery|ships free)\b|免運|免运|包郵|包邮|運費|运费/i,
 };
 const condition = /\b(?:up to|only|minimum|min\.? spend|eligible|selected|first order|new (?:users|customers)|orders? (?:over|of|above)|excludes?)\b|最高|指定|僅限|仅限|滿額|滿\s*\d|满\s*\d|首單|首单/i;
 const itemShipping = /^(?:free shipping (?:for|on) this item|this item ships free|此商品免[運运])[.!。]?$/i;
@@ -41,7 +44,14 @@ export function isAuditSnapshot(value: unknown): value is AuditSnapshot {
   return typeof value === "object" && value !== null &&
     "product" in value && typeof value.product === "string" &&
     (!("variant" in value) || value.variant === undefined || typeof value.variant === "string") &&
-    "lines" in value && isAuditLines(value.lines);
+    "lines" in value && isAuditLines(value.lines) &&
+    (!("prices" in value) || isVariantPrices(value.prices));
+}
+
+function isVariantPrices(value: unknown): value is VariantPrices {
+  return typeof value === "object" && value !== null &&
+    "reference" in value && typeof value.reference === "string" && value.reference.length <= 50 &&
+    "current" in value && typeof value.current === "string" && value.current.length <= 50;
 }
 
 export function parsePromotionCandidates(value: unknown, lines: AuditLine[]): PromotionCandidate[] | null {
@@ -54,45 +64,89 @@ export function parsePromotionCandidates(value: unknown, lines: AuditLine[]): Pr
       lines[item.line]?.role !== "claim" || !("kind" in item)) return null;
     const kind = promotionKinds.find((option) => option === item.kind);
     if (!kind) return null;
-    candidates.push({ line: item.line, kind });
+    const terms = parseTerms("terms" in item ? item.terms : undefined, lines[item.line]!.text);
+    if (terms === null) return null;
+    candidates.push({ line: item.line, kind, ...(terms.length && { terms }) });
   }
   return candidates;
+}
+
+function parseTerms(value: unknown, source: string): OfferTerm[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > termKinds.length) return null;
+  const terms: OfferTerm[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== "object" || item === null || !("field" in item) ||
+      !("quote" in item) || typeof item.quote !== "string" || item.quote.trim() !== item.quote ||
+      item.quote.length < 3 || !source.includes(item.quote)) return null;
+    const field = termKinds.find((option) => option === item.field);
+    if (!field || terms.some((term) => term.field === field)) return null;
+    if (field === "minimumSpend" && !/\d/.test(item.quote)) return null;
+    terms.push({ field, quote: item.quote });
+  }
+  return terms;
 }
 
 export function auditPromotions(
   lines: AuditLine[],
   aiCandidates: PromotionCandidate[] = [],
+  prices?: VariantPrices,
 ): AuditResult[] {
   const candidates = lines.flatMap(({ role, text }, line) => role === "claim"
     ? promotionKinds.filter((kind) => patterns[kind].test(text)).map((kind) => ({ line, kind }))
     : []);
   const unique = new Map([...candidates, ...aiCandidates].map((entry) => [`${entry.line}:${entry.kind}`, entry]));
   const claims = [...unique.values()];
-  return claims.map((entry) => auditClaim(lines, entry, claims));
+  return claims.map((entry) => auditClaim(lines, entry, claims, prices));
 }
 
-function auditClaim(lines: AuditLine[], entry: PromotionCandidate, claims: PromotionCandidate[]): AuditResult {
+function auditClaim(lines: AuditLine[], entry: PromotionCandidate, claims: PromotionCandidate[], prices?: VariantPrices): AuditResult {
   const { line, kind } = entry;
   const claim = lines[line]?.text ?? "";
   const hasAnotherOfferOfSameKind = claims.some((candidate) => candidate.line !== line && candidate.kind === kind);
   const details = hasAnotherOfferOfSameKind ? [] : lines.filter((row) => row.role === "detail" && row.text !== claim);
   const conditions = [claim, ...details.map((row) => row.text)]
     .filter((text) => patterns[kind].test(text) && condition.test(text));
-  if (conditions.length) return {
-    ...entry, status: "conditional", evidence: [...new Set(conditions)],
+  const evidence = [...new Set([...conditions, ...(entry.terms ?? []).map(({ quote }) => quote)])];
+  if (evidence.length) return {
+    ...entry, status: "conditional", evidence,
     reason: "The wording includes a limit or eligibility condition. Check it against your selection or cart.",
   };
 
   const shipping = details.find((row) => itemShipping.test(row.text));
-  if (kind === "shipping" && genericFreeShipping.test(claim) && shipping) {
-    return { ...entry, status: "supported", evidence: [shipping.text],
+  if (kind === "shipping" && (itemShipping.test(claim) || (genericFreeShipping.test(claim) && shipping))) {
+    return { ...entry, status: "supported", evidence: [shipping?.text ?? claim],
       reason: "The product details explicitly list free shipping for this item. Final delivery terms can vary." };
   }
 
+  if (kind === "discount" && prices && !hasAnotherOfferOfSameKind) {
+    const advertised = /^(\d{1,2}(?:\.\d{1,2})?)\s*%\s*off(?: today)?[.!]?$/i.exec(claim);
+    const reference = parseAuditPrice(prices.reference);
+    const current = parseAuditPrice(prices.current);
+    if (advertised && reference && current && reference.currency === current.currency &&
+      reference.price > 0 && current.price > 0 && current.price <= reference.price) {
+      const percent = 100 * (reference.price - current.price) / reference.price;
+      const decimals = advertised[1]!.split(".")[1]?.length ?? 0;
+      const shown = percent.toFixed(decimals);
+      const matches = Number(shown) === Number(advertised[1]);
+      return { ...entry, status: matches ? "supported" : "insufficient",
+        evidence: [`Displayed reference price: ${prices.reference}`, `Displayed current price: ${prices.current}`],
+        reason: `The selected variant's displayed prices imply ${shown}% off${matches ? "" : ", which differs from the headline"}. No price history was verified.` };
+    }
+  }
   const missing = {
-    discount: "A verified reference price and a discount for the selected variant are needed.",
+    discount: "A comparable reference price and current price for the selected variant are needed.",
     coupon: "The product page does not establish which items, accounts, or orders qualify for this coupon.",
     shipping: "Item-specific shipping terms or a destination quote are needed.",
   };
   return { ...entry, status: "insufficient", evidence: [], reason: missing[kind] };
+}
+import { parsePrice } from "./priceComparison.js";
+
+
+function parseAuditPrice(text: string) {
+  const amount = text.match(/\d[\d,.]*/)?.[0];
+  if (!amount || !/[$€£¥₩₹]|[A-Z]{3}/i.test(text) ||
+    !/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(amount)) return undefined;
+  return parsePrice(text);
 }

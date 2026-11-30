@@ -168,6 +168,12 @@ function findFirst(document: Document, selectors: readonly string[]): Element | 
   return undefined;
 }
 
+function findFirstWithin(group: Element, selectors: readonly string[]): Element | undefined {
+  return Array.from(group.querySelectorAll(selectors.join(",")))
+    .find((element) => element.closest("[data-variant-id]") === group &&
+      !element.closest('[hidden], [aria-hidden="true"]'));
+}
+
 function textValue(element: Element): string {
   return (element.textContent ?? "").replace(/\s+/g, " ").trim();
 }
@@ -327,10 +333,17 @@ export class TemuProductAdapter implements ProductAdapter {
 
   public extractPromotionSnapshot(document: Document, pageUrl: string): AuditSnapshot {
     if (!this.isSupportedPage(pageUrl)) throw new Error("Open a Temu product page to check its offer.");
+    const product = cleanAuditText(findFirst(document, SELECTORS.name)?.textContent ??
+      document.querySelector('meta[property="og:title"]')?.getAttribute("content") ?? "");
+    if (!product || /^(?:temu|access denied|security check|verify you are human)[.!]?$/i.test(product)) {
+      throw new Error("The product details did not load. Wait for the Temu product page and try again.");
+    }
     const variant = findFirst(document, [
       '[data-testid*="variant" i] [aria-checked="true"]',
       '[data-testid*="variant" i] [aria-selected="true"]',
       '[data-testid="selected-variant"]',
+      '[data-variant-id][aria-checked="true"]',
+      '[data-variant-id][aria-selected="true"]',
     ]);
     const lines: AuditLine[] = [];
     const seen = new Set<string>();
@@ -352,10 +365,32 @@ export class TemuProductAdapter implements ProductAdapter {
         lines.push({ role, text: cleanAuditText(raw) });
       }
     }
+    const itemShipping = /^(?:free shipping (?:for|on) this item|this item ships free|此商品免[運运])[.!。]?$/i;
+    const hasShippingBanner = lines.some((row) => row.role === "claim" && /^(?:free shipping|免[運运])[.!。]?$/i.test(row.text));
+    const shipping = lines.find((row) => row.role === "detail" && itemShipping.test(row.text));
+    if (shipping && !hasShippingBanner) shipping.role = "claim";
+    if (!shipping && lines.length < MAX_AUDIT_LINES) {
+      const root = document.querySelector("main, #goods_detail") ?? document.body;
+      const leaf = Array.from(root.querySelectorAll("span, p, div")).slice(0, 6000).find((element) =>
+        !element.children.length && itemShipping.test(textValue(element)) &&
+        !element.closest('[hidden], [aria-hidden="true"], form, #goodsRecommend, [data-testid*="recommend" i]') &&
+        (!document.defaultView || element.getClientRects().length > 0));
+      if (leaf && !seen.has(textValue(leaf))) lines.push({ role: hasShippingBanner ? "detail" : "claim", text: textValue(leaf) });
+    }
+    const variantId = variant?.closest("[data-variant-id]")?.getAttribute("data-variant-id");
+    const priceGroup = variantId ? Array.from(document.querySelectorAll('[data-variant-id]')).find((group) =>
+      group.getAttribute("data-variant-id") === variantId &&
+      !group.closest('[hidden], [aria-hidden="true"]') &&
+      findFirstWithin(group, SELECTORS.currentPrice) && findFirstWithin(group, SELECTORS.originalPrice)) : undefined;
+    const reference = priceGroup && findFirstWithin(priceGroup, SELECTORS.originalPrice);
+    const current = priceGroup && findFirstWithin(priceGroup, SELECTORS.currentPrice);
+    const prices = reference && current && reference !== current
+      ? { reference: textValue(reference), current: textValue(current) } : undefined;
     const variantName = variant ? cleanAuditText(textValue(variant)) : "";
     return {
-      product: cleanAuditText(findFirst(document, SELECTORS.name)?.textContent ?? document.title) || "Temu product",
+      product,
       ...(variantName && { variant: variantName }),
+      ...(prices && prices.reference.length <= 50 && prices.current.length <= 50 && { prices }),
       lines,
     };
   }

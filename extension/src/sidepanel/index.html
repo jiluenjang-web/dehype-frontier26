@@ -46,8 +46,10 @@
             <option value="shipping">Sample · Item-specific free shipping</option>
             <option value="coupon">Sample · Coupon with limits</option>
             <option value="discount">Sample · Discount with missing terms</option>
+            <option value="verifiedDiscount">Sample · Discount supported by displayed prices</option>
+            <option value="nuancedCoupon">Sample · Coupon eligibility wording</option>
           </select>
-          <label class="consent-row"><input id="audit-ai" type="checkbox"><span>Send only promotion phrases to my configured AI provider to identify offer types.</span></label>
+          <label class="consent-row"><input id="audit-ai" type="checkbox"><span>Send only promotion phrases to my configured AI provider to identify offer types and quote eligibility terms.</span></label>
           <button id="audit-run" class="primary-button full-button" type="button">Check promotion</button>
         </div>
         <p id="audit-status" class="intro" role="status" aria-live="polite"></p>

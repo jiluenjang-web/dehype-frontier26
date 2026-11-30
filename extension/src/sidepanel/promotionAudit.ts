@@ -8,7 +8,11 @@ const samplePages: Record<string, string> = {
   shipping: '<h1>Canvas tote</h1><p data-testid="free-shipping-banner">Free shipping</p><p data-testid="shipping-details">Free shipping for this item</p>',
   coupon: '<h1>Desk lamp</h1><p data-testid="selected-variant">Standard</p><p data-testid="coupon-banner">Save $10 with a coupon</p><p data-testid="coupon-terms">Coupon valid on selected variants only, orders over $50.</p>',
   discount: '<h1>Travel mug</h1><p data-testid="selected-variant">Blue · 350 mL</p><p data-testid="discount">52% off today</p>',
+  verifiedDiscount: '<h1>Travel mug</h1><p data-testid="selected-variant" data-variant-id="blue">Blue · 350 mL</p><div data-variant-id="blue"><span data-testid="original-price">US$50.00</span> <span data-testid="current-price">US$24.00</span></div><p data-testid="discount">52% off today</p>',
+  nuancedCoupon: '<h1>Desk lamp</h1><p data-testid="selected-variant">Brass finish</p><p data-testid="coupon-banner">Redeem the coupon with the Brass finish, on baskets totaling $80 or more, for accounts placing their inaugural order.</p>',
 };
+
+const termLabels = { variant: "Eligible variant", minimumSpend: "Minimum spend", customerEligibility: "Customer eligibility" };
 
 const statusLabels: Record<AuditStatus, string> = {
   supported: "Supported by page",
@@ -44,9 +48,9 @@ export function bindPromotionAudit(): void {
       const snapshot = sample ? samplePromotionPage(source.value) : await readActivePromotionPage();
       const hasClaims = snapshot.lines.some((row) => row.role === "claim");
       const classifications = useAi && hasClaims ? await classify(snapshot) : null;
-      const findings = auditPromotions(snapshot.lines, classifications ?? []);
+      const findings = auditPromotions(snapshot.lines, classifications ?? [], snapshot.prices);
       const context = [sample ? "Sample page" : null, snapshot.product, snapshot.variant].filter(Boolean).join(" · ");
-      const method = classifications ? "AI-assisted classification" : useAi && hasClaims
+      const method = classifications ? "AI-assisted offer analysis" : useAi && hasClaims
         ? "AI unavailable. Checked with local rules" : "Checked with local rules";
       status.textContent = `${context}. ${method}. ${findings.length ? "" : "No supported offer wording was found on this page."}`.trim();
       for (const finding of findings) results.append(renderResult(snapshot, finding));
@@ -96,6 +100,18 @@ function renderResult(snapshot: AuditSnapshot, finding: AuditResult): HTMLElemen
   const reason = document.createElement("p");
   reason.textContent = finding.reason;
   card.append(label, heading, reason);
+  if (finding.terms?.length) {
+    const terms = document.createElement("dl");
+    terms.className = "audit-terms";
+    for (const { field, quote } of finding.terms) {
+      const term = document.createElement("dt");
+      term.textContent = termLabels[field];
+      const definition = document.createElement("dd");
+      definition.textContent = quote;
+      terms.append(term, definition);
+    }
+    card.append(terms);
+  }
   if (finding.evidence.length) {
     const caption = document.createElement("h3");
     caption.textContent = "Page evidence";

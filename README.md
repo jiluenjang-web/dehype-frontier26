@@ -19,16 +19,20 @@ and license are retained below.
 1. Install Node.js 22 (22.13 or later), run `npm ci` and `npm run build`.
 2. In Chrome, open `chrome://extensions`, enable Developer mode, and use **Load
    unpacked** to load `dist/`. Open Dehype and select **Promotion check**.
-3. Choose each bundled sample and press **Check promotion**. The tote has
+3. Choose a bundled sample and press **Check promotion**. The tote has
    item-specific shipping evidence, the lamp coupon lists eligibility and a
-   minimum order, and the mug discount lacks a verifiable reference price.
+   minimum order, and the mug samples compare missing evidence with displayed
+   prices that imply the advertised 52% discount. Open the coupon eligibility
+   wording sample to compare local checks with optional AI extraction.
 4. For live pages, refresh a supported Temu product page, leave its original
    view visible, and select **Current Temu product page**. The extension reads
    the current DOM on each run.
 5. To demonstrate AI-assisted classification, connect a provider in AI settings
    and opt in on the Promotion check screen before running a case. The provider
-   receives only extracted offer phrases and numbered references. The extension
-   validates the response and uses local evidence rules for final statuses.
+   receives only extracted offer phrases and numbered references. It labels
+   offer types and quotes variant, minimum spend and customer restrictions.
+   The extension rejects quotes absent from the original line and uses local
+   evidence rules for final statuses.
    Local samples and checks work without credentials or a network connection.
 
 This tool reports the current page’s wording. It cannot see account-specific

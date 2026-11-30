@@ -34,6 +34,8 @@ describe("promotion check", () => {
       { role: "claim", text: "Use a coupon: [email removed]" },
     ]);
     expect(() => adapter.extractPromotionSnapshot(page, "https://example.com/demo-g-12.html")).toThrow();
+    const shell = new DOMParser().parseFromString('<title>Temu</title><main></main>', "text/html");
+    expect(() => adapter.extractPromotionSnapshot(shell, productUrl)).toThrow("The product details did not load.");
   });
 
   test("rejects model output with invented source lines or detail-only references", () => {
@@ -41,6 +43,39 @@ describe("promotion check", () => {
     expect(parsePromotionCandidates({ version: 1, claims: [{ line: 0, kind: "shipping" }] }, lines)).toBeNull();
     expect(parsePromotionCandidates({ version: 1, claims: [{ line: 99, kind: "coupon" }] }, lines)).toBeNull();
     expect(parsePromotionCandidates({ version: 2, claims: [] }, lines)).toBeNull();
+  });
+
+  test("extracts exact AI conditions without treating them as confirmed eligibility", () => {
+    const { lines } = samplePromotionPage("nuancedCoupon");
+    const response = { version: 1, claims: [{ line: 0, kind: "coupon", terms: [
+      { field: "variant", quote: "Brass finish" },
+      { field: "minimumSpend", quote: "$80 or more" },
+      { field: "customerEligibility", quote: "accounts placing their inaugural order" },
+    ] }] };
+    expect(auditPromotions(lines)[0]?.status).toBe("insufficient");
+    const candidates = parsePromotionCandidates(response, lines);
+    expect(candidates?.[0]?.terms).toHaveLength(3);
+    expect(auditPromotions(lines, candidates ?? [])[0]).toMatchObject({ status: "conditional", evidence: ["Brass finish", "$80 or more", "accounts placing their inaugural order"] });
+    response.claims[0]!.terms[1]!.quote = "$8 or more";
+    expect(parsePromotionCandidates(response, lines)).toBeNull();
+  });
+
+  test("calculates displayed discount only from prices attributed to the selected variant", () => {
+    const page = samplePromotionPage("verifiedDiscount");
+    expect(auditPromotions(page.lines, [], page.prices)[0]).toMatchObject({
+      status: "supported",
+      reason: expect.stringContaining("52% off"),
+    });
+    expect(auditPromotions(page.lines, [], { reference: "US$50.00", current: "CA$24.00" })[0]?.status).toBe("insufficient");
+    expect(auditPromotions(page.lines, [], { reference: "US$50.00", current: "US$30.00" })[0]?.reason).toContain("40% off");
+    const document = new DOMParser().parseFromString(
+      '<h1>Travel mug</h1><p data-testid="selected-variant" data-variant-id="blue">Blue</p>' +
+      '<div data-variant-id="red"><span data-testid="original-price">US$50</span>' +
+      '<span data-testid="current-price">US$24</span></div><span data-testid="discount">52% off</span>',
+      "text/html",
+    );
+    const snapshot = new TemuProductAdapter().extractPromotionSnapshot(document, productUrl);
+    expect(snapshot.prices).toBeUndefined();
   });
 
   test("does not attribute a generic page detail to either of two competing offers", () => {
