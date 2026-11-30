@@ -30,10 +30,14 @@ unpacked extension. AI is optional and requires a supported provider credential
 and explicit consent in the extension. The offline reviewer page uses local
 rules and makes no external requests.
 
-The live adapter was tested end to end against a synthetic Temu product page.
-Five public product URLs returned incomplete product content or a login
-redirect in the isolated browser. Live-page coverage remains unverified.
-Paste mode runs the same checks when the offer wording is available.
+The adapter was tested on synthetic fixtures. In a signed-in Chrome session,
+it also read a 61% discount on a live Temu Canada listing. It reported
+insufficient evidence for the discount because it could not link the compared
+prices to the selected variant. That session exposed a duplicated badge and a
+missed item-shipping label. The fixes were regression-tested against a fixture
+that reproduces those symptoms. The corrected build has yet to be verified on
+an available live listing. Paste mode remains usable when the offer wording
+is available but the product page cannot be read.
 See the [reviewer guide](reviewer-guide.md) for installation and sharing steps.
 
 ## Evaluation

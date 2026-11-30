@@ -26,7 +26,7 @@ const patterns: Record<PromotionKind, RegExp> = {
   shipping: /\b(?:shipping|delivery|ships free)\b|免運|免运|包郵|包邮|運費|运费/i,
 };
 const condition = /\b(?:up to|only|minimum|min\.? spend|eligible|selected|first order|new (?:users|customers)|orders? (?:over|of|above)|excludes?)\b|最高|指定|僅限|仅限|滿額|滿\s*\d|满\s*\d|首單|首单/i;
-const itemShipping = /^(?:free shipping (?:for|on) this item|this item ships free|此商品免[運运])[.!。]?$/i;
+const itemShipping = /^(?:free shipping (?:for|on) this item|this item ships free|此商品免[運运](?:費|费)?)[.!。]?$/i;
 const genericFreeShipping = /^(?:free shipping|免[運运]|包[郵邮])[.!。]?$/i;
 const leadingSpendCue = /(?:\b(?:minimum(?:\s+(?:order|spend))?|at least|over|above|orders? (?:of|from)|spend|total(?:s|ing)?)\b|滿|满|單筆達|单笔达)[\s:]*[A-Z]{0,3}\s*[$€£¥₩₹]?\s*$/i;
 const trailingSpendCue = /^\s*(?:[A-Z]{3}\s+)?(?:or more\b|minimum\b|以上)/i;

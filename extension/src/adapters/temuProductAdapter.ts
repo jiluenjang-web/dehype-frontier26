@@ -168,10 +168,44 @@ function findFirst(document: Document, selectors: readonly string[]): Element | 
   return undefined;
 }
 
-function findFirstWithin(group: Element, selectors: readonly string[]): Element | undefined {
-  return Array.from(group.querySelectorAll(selectors.join(",")))
-    .find((element) => element.closest("[data-variant-id]") === group &&
-      !element.closest('[hidden], [aria-hidden="true"]'));
+const OFFER_HIDDEN = '[hidden], [aria-hidden="true"]';
+const VARIANT_SCOPE = '[data-variant-id], [data-sku-id]';
+const ITEM_SHIPPING = /^(?:free shipping (?:for|on) this item|this item ships free|此商品免[運运](?:費|费)?)[.!。]?$/i;
+
+function promotionText(element: Element): string {
+  const text = "innerText" in element && typeof element.innerText === "string"
+    ? element.innerText.trim() || textValue(element) : textValue(element);
+  const compact = text.replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\s+/g, " ").trim();
+  // Temu can render the same discount badge twice within one node.
+  return /^(\d+(?:[.,]\d+)?\s*%\s*off)\s*\1$/i.exec(compact)?.[1] ?? compact;
+}
+
+function itemShippingWording(element: Element): string | undefined {
+  const label = (element.getAttribute("aria-label") ?? "").trim();
+  if (ITEM_SHIPPING.test(label)) return label;
+  const text = promotionText(element);
+  return ITEM_SHIPPING.test(text) ? text : undefined;
+}
+
+function variantPricePair(document: Document, selected: Element | undefined): AuditSnapshot["prices"] {
+  const selectedScope = selected?.closest(VARIANT_SCOPE);
+  if (!selectedScope) return undefined;
+  const ids = ["data-variant-id", "data-sku-id"].flatMap((attr) => {
+    const value = selectedScope.getAttribute(attr)?.trim();
+    return value ? [{ attr, value }] : [];
+  });
+  if (!ids.length) return undefined;
+  const groups = Array.from(document.querySelectorAll(VARIANT_SCOPE)).filter((group) =>
+    !group.closest(OFFER_HIDDEN) && ids.some(({ attr, value }) => group.getAttribute(attr)?.trim() === value) &&
+    ids.every(({ attr, value }) => !group.hasAttribute(attr) || group.getAttribute(attr)?.trim() === value));
+  const readPrices = (selectors: readonly string[]) => [...new Set(groups.flatMap((group) =>
+    Array.from(group.querySelectorAll(selectors.join(",")))
+      .filter((element) => element.closest(VARIANT_SCOPE) === group && !element.closest(OFFER_HIDDEN))
+      .map(promotionText).filter((price) => price.length > 0 && price.length <= 50)))];
+  const reference = readPrices(SELECTORS.originalPrice);
+  const current = readPrices(SELECTORS.currentPrice);
+  if (reference.length !== 1 || current.length !== 1 || reference[0] === current[0]) return undefined;
+  return { reference: reference[0]!, current: current[0]! };
 }
 
 function textValue(element: Element): string {
@@ -344,6 +378,8 @@ export class TemuProductAdapter implements ProductAdapter {
       '[data-testid="selected-variant"]',
       '[data-variant-id][aria-checked="true"]',
       '[data-variant-id][aria-selected="true"]',
+      '[data-sku-id][aria-checked="true"]',
+      '[data-sku-id][aria-selected="true"]',
     ]);
     const lines: AuditLine[] = [];
     const seen = new Set<string>();
@@ -359,38 +395,33 @@ export class TemuProductAdapter implements ProductAdapter {
           element.querySelector("input, textarea, select, form") ||
           (role === "claim" && (element.matches(selectors.detail) && !element.matches('[data-testid*="free-shipping" i]') ||
             element.querySelector(selectors.detail)))) continue;
-        const raw = textValue(element);
+        const raw = itemShippingWording(element) ?? promotionText(element);
         if (!raw || raw.length > 220 || seen.has(raw)) continue;
         seen.add(raw);
         lines.push({ role, text: cleanAuditText(raw) });
       }
     }
-    const itemShipping = /^(?:free shipping (?:for|on) this item|this item ships free|此商品免[運运])[.!。]?$/i;
     const hasShippingBanner = lines.some((row) => row.role === "claim" && /^(?:free shipping|免[運运])[.!。]?$/i.test(row.text));
-    const shipping = lines.find((row) => row.role === "detail" && itemShipping.test(row.text));
+    const shipping = lines.find((row) => row.role === "detail" && ITEM_SHIPPING.test(row.text));
     if (shipping && !hasShippingBanner) shipping.role = "claim";
     if (!shipping && lines.length < MAX_AUDIT_LINES) {
       const root = document.querySelector("main, #goods_detail") ?? document.body;
-      const leaf = Array.from(root.querySelectorAll("span, p, div")).slice(0, 6000).find((element) =>
-        !element.children.length && itemShipping.test(textValue(element)) &&
-        !element.closest('[hidden], [aria-hidden="true"], form, #goodsRecommend, [data-testid*="recommend" i]') &&
-        (!document.defaultView || element.getClientRects().length > 0));
-      if (leaf && !seen.has(textValue(leaf))) lines.push({ role: hasShippingBanner ? "detail" : "claim", text: textValue(leaf) });
+      const nodes = Array.from(root.querySelectorAll('button, [role="button"], [aria-label], span, p, div')).slice(0, 6000);
+      for (const element of nodes) {
+        if (element.closest(`${OFFER_HIDDEN}, form, #mainHeader, #goodsRecommend, [data-testid*="recommend" i]`) ||
+          (document.defaultView && !element.getClientRects().length)) continue;
+        const explicit = itemShippingWording(element);
+        if (!explicit || seen.has(explicit)) continue;
+        lines.push({ role: hasShippingBanner ? "detail" : "claim", text: explicit });
+        break;
+      }
     }
-    const variantId = variant?.closest("[data-variant-id]")?.getAttribute("data-variant-id");
-    const priceGroup = variantId ? Array.from(document.querySelectorAll('[data-variant-id]')).find((group) =>
-      group.getAttribute("data-variant-id") === variantId &&
-      !group.closest('[hidden], [aria-hidden="true"]') &&
-      findFirstWithin(group, SELECTORS.currentPrice) && findFirstWithin(group, SELECTORS.originalPrice)) : undefined;
-    const reference = priceGroup && findFirstWithin(priceGroup, SELECTORS.originalPrice);
-    const current = priceGroup && findFirstWithin(priceGroup, SELECTORS.currentPrice);
-    const prices = reference && current && reference !== current
-      ? { reference: textValue(reference), current: textValue(current) } : undefined;
+    const prices = variantPricePair(document, variant);
     const variantName = variant ? cleanAuditText(textValue(variant)) : "";
     return {
       product,
       ...(variantName && { variant: variantName }),
-      ...(prices && prices.reference.length <= 50 && prices.current.length <= 50 && { prices }),
+      ...(prices && { prices }),
       lines,
     };
   }

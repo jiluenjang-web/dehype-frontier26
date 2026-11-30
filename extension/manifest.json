@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Dehype",
-  "version": "0.0.1",
+  "name": "Dehype · SLAY HACKS",
+  "version": "0.0.2",
   "description": "A Chrome extension that removes hype from web pages.",
   "permissions": ["activeTab", "scripting", "storage", "sidePanel"],
   "host_permissions": ["https://temu.com/*", "https://*.temu.com/*"],

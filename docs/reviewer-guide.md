@@ -22,7 +22,9 @@ device or authenticate whether the wording came from a genuine checkout.
 1. Extract `Dehype-Chrome.zip`.
 2. Open `chrome://extensions`, turn on **Developer mode**, and point **Load
    unpacked** at the folder containing `manifest.json`.
-3. Open Dehype's side panel and choose **Promotion check**.
+3. Open **Dehype · SLAY HACKS** (version 0.0.2) and choose **Promotion check**.
+   If the product page was open before the extension was installed or
+   reloaded, refresh that product tab once.
 4. Run a sample, paste an offer, or try a supported Temu product page. If the
    live DOM is unavailable, the pasted text workflow remains usable.
 5. Optional AI mode is available from the full extension. Configure a supported

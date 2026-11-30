@@ -38,6 +38,45 @@ describe("promotion check", () => {
     expect(() => adapter.extractPromotionSnapshot(shell, productUrl)).toThrow("The product details did not load.");
   });
 
+  test("deduplicates the live-style badge and reads the labeled item shipping button", () => {
+    const page = new DOMParser().parseFromString(
+      '<h1>Travel mug</h1><div id="mainHeader"><button aria-label="Free shipping">Store banner</button></div>' +
+      '<span data-testid="discount"><span>61% OFF</span><span aria-hidden="true">61% OFF</span></span>' +
+      '<div role="button" aria-label="Free shipping for this item"><span>Shipping details</span></div>' +
+      '<div id="goods_price"><span data-testid="original-price">CA$24.02</span><span data-testid="current-price">CA$9.30</span></div>',
+      "text/html",
+    );
+    const snapshot = new TemuProductAdapter().extractPromotionSnapshot(page, productUrl);
+    expect(snapshot.lines).toEqual([
+      { role: "claim", text: "61% OFF" },
+      { role: "claim", text: "Free shipping for this item" },
+    ]);
+    expect(snapshot.prices).toBeUndefined();
+    expect(auditPromotions(snapshot.lines, [], snapshot.prices)).toMatchObject([
+      { kind: "discount", status: "insufficient" },
+      { kind: "shipping", status: "supported", evidence: ["Free shipping for this item"] },
+    ]);
+  });
+
+  test("uses matching SKU-scoped prices, but rejects conflicting copies for the selected SKU", () => {
+    const page = new DOMParser().parseFromString(
+      '<h1>Travel mug</h1><button data-sku-id="blue" aria-checked="true">Blue</button>' +
+      '<div data-sku-id="blue"><span data-testid="original-price">CA$24.02</span><span data-testid="current-price">CA$9.30</span></div>' +
+      '<div data-sku-id="red"><span data-testid="current-price">CA$17.00</span></div>' +
+      '<span data-testid="discount">61% OFF</span>',
+      "text/html",
+    );
+    const adapter = new TemuProductAdapter();
+    const snapshot = adapter.extractPromotionSnapshot(page, productUrl);
+    expect(snapshot.prices).toEqual({ reference: "CA$24.02", current: "CA$9.30" });
+    expect(auditPromotions(snapshot.lines, [], snapshot.prices)[0]?.status).toBe("supported");
+    const conflicting = page.createElement("div");
+    conflicting.setAttribute("data-sku-id", "blue");
+    conflicting.innerHTML = '<span data-testid="current-price">CA$11.00</span>';
+    page.body.append(conflicting);
+    expect(adapter.extractPromotionSnapshot(page, productUrl).prices).toBeUndefined();
+  });
+
   test("rejects model output with invented source lines or detail-only references", () => {
     const { lines } = samplePromotionPage("shipping");
     expect(parsePromotionCandidates({ version: 1, claims: [{ line: 0, kind: "shipping" }] }, lines)).toBeNull();
