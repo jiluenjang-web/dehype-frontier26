@@ -25,6 +25,7 @@ import {
 import type {
   GetPageStateResponse,
   PriceComparisonResult,
+  RebuildCurrentProductResponse,
 } from "../shared/productInfo.js";
 import { sendMessageToActiveTab } from "../shared/tabActions.js";
 import {
@@ -77,6 +78,8 @@ const neutralizeButton = requiredElement<HTMLButtonElement>("#neutralize-button"
 const neutralizeState = requiredElement<HTMLElement>("#neutralize-state");
 const neutralizeHeading = requiredElement<HTMLElement>("#neutralize-heading");
 const neutralizeDescription = requiredElement<HTMLElement>("#neutralize-description");
+const neutralizeAiOption = requiredElement<HTMLElement>("#neutralize-ai-option");
+const neutralizeAi = requiredElement<HTMLInputElement>("#neutralize-ai");
 const settingsForm = requiredElement<HTMLFormElement>("#settings-form");
 const providerInput = requiredElement<HTMLSelectElement>("#provider");
 const modelInput = requiredElement<HTMLInputElement>("#model");
@@ -300,6 +303,8 @@ function setProductAvailability(
   availability: "checking" | "supported" | "unsupported",
 ): void {
   neutralizeButton.hidden = availability !== "supported";
+  neutralizeAiOption.hidden = true;
+  neutralizeAi.checked = false;
   comparePricesButton.disabled = localNeutralization;
   comparePricesButton.title = localNeutralization ? "Price comparison is available on Temu product pages." : "";
   if (availability === "checking") {
@@ -327,9 +332,19 @@ async function toggleNeutralize(): Promise<void> {
       setStatus("Original product page restored.", "success");
     } else {
       if (!localNeutralization) await saveCurrentSettings({ allowStructuralFallback: true });
-      await sendMessageToActiveTab(chrome.tabs, chrome.scripting, { type: "DEHYPE_REBUILD_CURRENT_PRODUCT" });
+      const useAiForTaiwanRetail = localNeutralization && neutralizeAi.checked;
+      neutralizeAi.checked = false;
+      const result = await sendMessageToActiveTab<RebuildCurrentProductResponse>(chrome.tabs, chrome.scripting, {
+        type: "DEHYPE_REBUILD_CURRENT_PRODUCT",
+        ...(useAiForTaiwanRetail && { useAiForTaiwanRetail }),
+      });
       setNeutralized(true);
-      setStatus("Promotional pressure reduced on this page.", "success");
+      const message = useAiForTaiwanRetail
+        ? result.source === "model"
+          ? "AI rewrote product text. You can restore the original page at any time."
+          : "Promotional elements hidden locally. AI did not supply an applicable rewrite."
+        : "Promotional pressure reduced on this page.";
+      setStatus(message, "success");
     }
   } catch (error) {
     setStatus(errorMessage(error), "error");
@@ -347,6 +362,7 @@ function setNeutralized(neutralized: boolean): void {
     : localNeutralization ? "Hide identified promotions locally while keeping prices, options, and purchase controls."
     : "Remove urgency and promotional pressure without hiding the product itself.";
   neutralizeButton.textContent = neutralized ? "Restore original page" : "Neutralize this page";
+  neutralizeAiOption.hidden = neutralized || !localNeutralization || neutralizeButton.hidden;
 }
 
 function updateProviderDefault(): void {
@@ -541,6 +557,7 @@ function setBusy(busy: boolean): void {
   comparePricesButton.disabled = busy || localNeutralization;
   refreshPricesButton.disabled = busy;
   neutralizeButton.disabled = busy;
+  neutralizeAi.disabled = busy;
   saveSettingsButton.disabled = busy;
 }
 

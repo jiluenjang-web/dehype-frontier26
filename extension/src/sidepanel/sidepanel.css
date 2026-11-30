@@ -43,6 +43,7 @@ main { width:min(100%,520px); margin:0 auto; }
 .primary-button { border-color:var(--ink); color:var(--paper); background:var(--ink); }
 .hero-button { width:100%; margin-top:18px; border-color:var(--red); background:var(--red); }
 .home-view .hero-button { min-height:34px; margin-top:10px; padding:7px 10px; }
+.neutralize-ai-option { display:grid; gap:6px; margin-top:10px; font-size:12px; }
 .neutralize-card[data-state="neutralized"] .hero-button { border-color:#8aab9d; color:#234b3e; background:transparent; }
 .secondary-button { color:var(--ink); background:transparent; }
 .quiet-danger-button { border-color:#d8b7b0; color:#9b4033; background:transparent; }

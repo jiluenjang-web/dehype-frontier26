@@ -61,6 +61,7 @@ export interface AnalyzeNeedMatchValuesResponse {
 
 export interface RebuildCurrentProductRequest {
   type: "DEHYPE_REBUILD_CURRENT_PRODUCT";
+  useAiForTaiwanRetail?: boolean;
 }
 
 export interface RestoreCurrentProductRequest {
@@ -293,7 +294,8 @@ export function isContentScriptRequest(
   | ReturnFromSearchRequest {
   return (
     isRecord(value) &&
-    (value.type === "DEHYPE_REBUILD_CURRENT_PRODUCT" ||
+    ((value.type === "DEHYPE_REBUILD_CURRENT_PRODUCT" &&
+      (value.useAiForTaiwanRetail === undefined || typeof value.useAiForTaiwanRetail === "boolean")) ||
       value.type === "DEHYPE_RESTORE_CURRENT_PRODUCT" ||
       value.type === "DEHYPE_GET_PAGE_STATE" ||
       value.type === "DEHYPE_PRICE_COMPARISON" ||

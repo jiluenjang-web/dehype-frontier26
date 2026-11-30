@@ -3,10 +3,56 @@ import type { TaiwanRetailer } from "../shared/structuredOffers";
 import { momoProductSummary } from "./momoProductAdapter";
 import { pchomeProductSummary } from "./pchomeProductAdapter";
 import { shopeeProductSummary } from "./shopeeProductAdapter";
+import { visibleProductText } from "./taiwanProductReader";
 
 const summarySelectors: Record<TaiwanRetailer, string> = {
   shopee: shopeeProductSummary, momo: momoProductSummary, pchome: pchomeProductSummary,
 };
+const titleSelectors: Record<TaiwanRetailer, string> = {
+  shopee: 'h1[itemprop="name"], h1.auau1S, .product-briefing h1',
+  momo: '[data-testid="goods-name-content"], .prdName, h1',
+  pchome: '[data-regression="prod_info_name"], h1',
+};
+
+export interface TaiwanProductCopy {
+  field: "name" | "description";
+  node: Text;
+  original: string;
+  value: string;
+}
+
+export function readTaiwanProductCopy(root: HTMLElement, retailer: TaiwanRetailer): TaiwanProductCopy[] {
+  const fields = [
+    ["name", titleSelectors[retailer], 300],
+    ["description", '[itemprop="description"]', 600],
+  ] as const;
+  const copy: TaiwanProductCopy[] = [];
+  for (const [field, selector, limit] of fields) {
+    for (const element of root.querySelectorAll<HTMLElement>(selector)) {
+      if (element.closest('a, button, [role="button"], [contenteditable]') || !visibleProductText(element)) continue;
+      const nodes = Array.from(element.childNodes).filter(
+        (node): node is Text => node.nodeType === Node.TEXT_NODE && Boolean(node.textContent?.trim()),
+      );
+      const node = nodes[0];
+      if (nodes.length !== 1 || !node) continue;
+      const original = node.data;
+      const value = original.replace(/\s+/g, " ").trim();
+      if (value.length > limit || /https?:\/\/|www\.|\S@\S/i.test(value)) continue;
+      copy.push({ field, node, original, value });
+      break;
+    }
+  }
+  return copy;
+}
+
+export function usableTaiwanRewrite(original: string, output: string | undefined): string | undefined {
+  const value = output?.replace(/\s+/g, " ").trim();
+  if (!value || value === original || value.length > 600 || /[<>]|https?:\/\/|www\.|\S@\S/i.test(value)) return undefined;
+  // Keep model numbers, brand names in Latin script, and numeric specifications intact.
+  const factsIn = (copy: string): string => (copy.normalize("NFKC").match(/[\d.,/+-]*\d[\d.,/+-]*|[a-z]+/gi) ?? []).sort().join(" ");
+  return factsIn(value) === factsIn(original) ? value : undefined;
+}
+
 type Rule = { selector: string; reason: NeutralizationReason; match?: (element: HTMLElement) => boolean };
 const text = (element: Element | null): string => (element?.textContent ?? "").replace(/\s+/g, " ").trim();
 const cardOffer = (element: HTMLElement): boolean => /(?:刷|聯名)\s*(?:mo(?:mo)?卡|卡)|聯名卡|(?:登記|登錄).{0,12}(?:送|抽|回饋)/i.test(text(element));

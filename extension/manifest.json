@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Dehype · SLAY HACKS",
+  "name": "Dehype redesign",
   "version": "0.0.3",
   "description": "A Chrome extension that removes hype from web pages.",
   "permissions": ["activeTab", "scripting", "storage", "sidePanel"],

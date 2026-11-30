@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findTaiwanNeutralRoot, findTaiwanNeutralizationTargets } from "../adapters/taiwanNeutralization";
+import { findTaiwanNeutralRoot, findTaiwanNeutralizationTargets, readTaiwanProductCopy, usableTaiwanRewrite } from "../adapters/taiwanNeutralization";
 import type { TaiwanRetailer } from "../shared/structuredOffers";
 import { applyInlineRebuild } from "./inlineRebuilder";
 
@@ -58,5 +58,51 @@ describe("Taiwan retailer local neutralization", () => {
     const root = findTaiwanNeutralRoot(document, "shopee")!;
     const targets = findTaiwanNeutralizationTargets(root, "shopee");
     expect(targets.map(({ reason }) => reason)).toEqual(["countdown"]);
+  });
+
+  it.each(retailPages)("rewrites and restores %s product copy without altering links or controls", (retailer, html) => {
+    document.body.innerHTML = html;
+    const root = findTaiwanNeutralRoot(document, retailer)!;
+    const title = root.querySelector('h1, [data-testid="goods-name-content"]')!;
+    title.innerHTML = '<a href="/brand">品牌</a> 熱銷首選｜保溫杯 500mL';
+    title.insertAdjacentHTML("afterend", '<p itemprop="description">限時推薦｜不鏽鋼杯身</p>');
+    const original = root.outerHTML;
+    const brand = title.querySelector("a");
+    const copy = readTaiwanProductCopy(root, retailer);
+    expect(copy.map(({ field, value }) => [field, value])).toEqual([
+      ["name", "熱銷首選｜保溫杯 500mL"], ["description", "限時推薦｜不鏽鋼杯身"],
+    ]);
+    const handle = applyInlineRebuild(document, undefined, {
+      source: "model",
+      copyRewrites: copy.map((entry) => ({ ...entry, value: entry.field === "name" ? "保溫杯 500mL" : "不鏽鋼杯身" })),
+      preservedProductSurface: root,
+      findNeutralizationTargets: () => findTaiwanNeutralizationTargets(root, retailer),
+      onRestore: () => {},
+    });
+    expect(handle.appliedFields).toEqual(["name", "description"]);
+    expect(title.textContent).toBe("品牌 保溫杯 500mL");
+    expect(title.querySelector("a")).toBe(brand);
+    expect(root.querySelector('[itemprop="description"]')?.textContent).toBe("不鏽鋼杯身");
+    expect(handle.suppressedElementCount).toBe(2);
+    handle.restore();
+    expect(root.outerHTML).toBe(original);
+  });
+
+  it("rejects model changes to numeric facts and leaves subsequent site edits in place", () => {
+    expect(usableTaiwanRewrite("熱銷首選｜保溫杯 500mL", "保溫杯 750mL")).toBeUndefined();
+    expect(usableTaiwanRewrite("熱銷首選｜保溫杯 500mL", "保溫杯 500mL")).toBe("保溫杯 500mL");
+    document.body.innerHTML = retailPages[0]![1];
+    const root = findTaiwanNeutralRoot(document, "shopee")!;
+    const [copy] = readTaiwanProductCopy(root, "shopee");
+    const handle = applyInlineRebuild(document, undefined, {
+      source: "model",
+      copyRewrites: [{ ...copy!, value: "透明手機殼" }],
+      preservedProductSurface: root,
+      findNeutralizationTargets: () => [],
+      onRestore: () => {},
+    });
+    copy!.node.data = "網站更新的商品名稱";
+    handle.restore();
+    expect(copy!.node.data).toBe("網站更新的商品名稱");
   });
 });

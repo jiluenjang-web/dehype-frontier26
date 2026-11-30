@@ -59,8 +59,13 @@ activity, and checkout pages are outside automatic reading.
 On these three retailers, **Neutralize this page** hides recognized promotional
 blocks and urgency cues in the product area. Product data, selected options,
 delivery information and purchase controls remain part of the original page.
-**Restore original page** brings back the hidden blocks so you can inspect offer
-wording in Promotion check. This mode runs on-device without an AI provider.
+This mode runs on-device by default. To also rewrite persuasive wording, save
+an AI provider with remote consent in **AI settings**, then select the AI
+checkbox on the current product before choosing **Neutralize this page**.
+Only the readable title and available short description are sent to the saved
+provider. If no applicable rewrite is returned, recognized promotional blocks
+are still hidden locally. **Restore original page** restores any rewritten text
+and hidden blocks so you can inspect offer wording in Promotion check.
 On-page Need Match, price comparison and Decision Replay still run on Temu.
 
 ### Run the demo

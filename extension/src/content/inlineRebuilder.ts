@@ -47,6 +47,7 @@ export interface InlineRebuildHandle {
 interface InlineRebuildOptions {
   source: NeutralizeSource;
   fallbackReason?: string;
+  copyRewrites?: ReadonlyArray<{ field: ProductInfoField; node: Text; original: string; value: string }>;
   findNeutralizationTargets: () => NeutralizationTarget[];
   neutralLayoutRoot?: HTMLElement;
   preservedProductSurface?: HTMLElement;
@@ -228,6 +229,13 @@ export function applyInlineRebuild(
   };
 
   neutralizeNewElements();
+  const copyRewrites = (options.copyRewrites ?? []).flatMap(({ field, node, original, value }) => {
+    if (!node.isConnected || node.data !== original) return [];
+    const replacement = original.replace(/\S(?:[\s\S]*\S)?/, () => value);
+    node.data = replacement;
+    appliedFields.push(field);
+    return [{ node, original, replacement }];
+  });
   let restored = false;
 
   return {
@@ -253,6 +261,9 @@ export function applyInlineRebuild(
     restore: () => {
       if (restored) return;
       restored = true;
+      for (const { node, original, replacement } of copyRewrites) {
+        if (node.data === replacement) node.data = original;
+      }
       for (const { source, replacement, originalMarker } of replacements) {
         replacement?.remove();
         restoreAttribute(source, ORIGINAL_MARKER, originalMarker);

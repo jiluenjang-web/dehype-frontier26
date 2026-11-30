@@ -91,6 +91,7 @@ describe("Dehype side panel", () => {
     await import("./main.js");
     await vi.waitFor(() => expect(button("#neutralize-button").hidden).toBe(false));
     expect(button("#compare-prices-button").disabled).toBe(true);
+    expect(input("#neutralize-ai").checked).toBe(false);
     tabsSendMessage.mockResolvedValueOnce({
       type: "DEHYPE_REBUILD_CURRENT_PRODUCT_RESULT",
       productInfo: { name: { id: "preserved", value: "保溫杯" } },
@@ -98,11 +99,29 @@ describe("Dehype side panel", () => {
     });
     button("#neutralize-button").click();
     await vi.waitFor(() => expect(button("#neutralize-button").textContent).toBe("Restore original page"));
+    expect(tabsSendMessage.mock.lastCall?.[1]).toEqual({ type: "DEHYPE_REBUILD_CURRENT_PRODUCT" });
     expect(storage.set).not.toHaveBeenCalled();
     tabsSendMessage.mockResolvedValueOnce({ type: "DEHYPE_RESTORE_CURRENT_PRODUCT_RESULT" });
     button("#neutralize-button").click();
     await vi.waitFor(() => expect(button("#neutralize-button").textContent).toBe("Neutralize this page"));
     expect(button("#compare-prices-button").disabled).toBe(true);
+  });
+
+  it("sends a one-time AI opt-in for the retailer's current product", async () => {
+    pageState.localNeutralization = true;
+    await import("./main.js");
+    await vi.waitFor(() => expect(element("#neutralize-ai-option").hidden).toBe(false));
+    input("#neutralize-ai").checked = true;
+    tabsSendMessage.mockResolvedValueOnce({
+      type: "DEHYPE_REBUILD_CURRENT_PRODUCT_RESULT",
+      productInfo: { name: { id: "title", value: "保溫杯" } },
+      source: "model", appliedFields: ["name"], suppressedElementCount: 0, deemphasizedElementCount: 0,
+    });
+    button("#neutralize-button").click();
+    await vi.waitFor(() => expect(element("#status").textContent).toContain("AI rewrote product text"));
+    expect(tabsSendMessage.mock.lastCall?.[1]).toEqual({ type: "DEHYPE_REBUILD_CURRENT_PRODUCT", useAiForTaiwanRetail: true });
+    expect(input("#neutralize-ai").checked).toBe(false);
+    expect(storage.set).not.toHaveBeenCalled();
   });
 
   it("navigates between home, User Need, and settings without stacking views", async () => {

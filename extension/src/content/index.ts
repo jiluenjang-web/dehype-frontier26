@@ -1,5 +1,5 @@
 import { isTaiwanRetailOrigin, readPromotionPage, taiwanProductRetailer, temuProductAdapter as productAdapter } from "../adapters/promotionPageAdapters";
-import { findTaiwanNeutralRoot, findTaiwanNeutralizationTargets } from "../adapters/taiwanNeutralization";
+import { findTaiwanNeutralRoot, findTaiwanNeutralizationTargets, readTaiwanProductCopy, usableTaiwanRewrite } from "../adapters/taiwanNeutralization";
 import type { TaiwanRetailer } from "../shared/structuredOffers";
 import { AUDIT_REQUEST, type AuditSnapshot } from "../shared/promotionAudit";
 import { TemuSearchAdapter } from "../adapters/temuSearchAdapter";
@@ -133,13 +133,13 @@ export async function waitForCurrentProduct(
   });
 }
 
-export async function rebuildCurrentProduct(): Promise<ContentResponse> {
+export async function rebuildCurrentProduct(useAiForTaiwanRetail = false): Promise<ContentResponse> {
   if (activeRebuildUrl !== undefined && activeRebuildUrl !== window.location.href) restoreCurrentProduct();
   if (activeResponse && activeRebuild?.targetsAreConnected()) return activeResponse;
   if (activeRebuild) restoreCurrentProduct();
 
   const retailer = taiwanProductRetailer(window.location.href);
-  if (retailer) return rebuildTaiwanProduct(retailer);
+  if (retailer) return rebuildTaiwanProduct(retailer, useAiForTaiwanRetail);
 
   const productInfo = await waitForCurrentProduct(document);
   if (!productInfo) {
@@ -219,30 +219,58 @@ export function restoreCurrentProduct(): RestoreCurrentProductResponse {
   return { type: "DEHYPE_RESTORE_CURRENT_PRODUCT_RESULT" };
 }
 
-function rebuildTaiwanProduct(retailer: TaiwanRetailer): ContentResponse {
+async function rebuildTaiwanProduct(retailer: TaiwanRetailer, useAi: boolean): Promise<ContentResponse> {
   const pageUrl = window.location.href;
   const surface = findTaiwanNeutralRoot(document, retailer);
   if (!surface) return errorResponse("rebuild", "商品頁尚未載入，請重新整理後再試。");
   let rebuild: InlineRebuildHandle | undefined;
   try {
     const snapshot = readPromotionPage(document, pageUrl);
+    const copy = useAi ? readTaiwanProductCopy(surface, retailer) : [];
+    let modelValues: ProductInfoValueOnly = {};
+    let fallbackReason: string | undefined;
+    if (copy.length > 0) {
+      try {
+        const neutralized = await requestNeutralizedValues(Object.fromEntries(copy.map(({ field, value }) => [field, value])));
+        if (neutralized.source === "model") modelValues = neutralized.productValues;
+      } catch {
+        // The local pass is still available if the provider request fails.
+      }
+      if (window.location.href !== pageUrl || !surface.isConnected) {
+        return errorResponse("rebuild", "商品頁已變更，請在目前的商品頁重新操作。");
+      }
+      if (activeResponse && activeRebuild?.targetsAreConnected()) return activeResponse;
+    }
+    const copyRewrites = copy.flatMap((entry) => {
+      const value = usableTaiwanRewrite(entry.value, modelValues[entry.field]);
+      return value && surface.contains(entry.node) && entry.node.data === entry.original
+        ? [{ ...entry, value }] : [];
+    });
+    const source = copyRewrites.length > 0 ? "model" : "structural";
+    if (useAi && source === "structural") fallbackReason = "AI did not supply applicable changes to this product’s text.";
     rebuild = applyInlineRebuild(document, undefined, {
-      source: "structural",
+      source,
+      copyRewrites,
       findNeutralizationTargets: () => findTaiwanNeutralizationTargets(surface, retailer),
       preservedProductSurface: surface,
       onRestore: restoreCurrentProduct,
     });
-    if (rebuild.suppressedElementCount === 0) {
+    if (rebuild.suppressedElementCount === 0 && rebuild.appliedFields.length === 0) {
       rebuild.restore();
-      return errorResponse("rebuild", "這個商品頁沒有辨識到可安全隱藏的促購區塊。");
+      return errorResponse("rebuild", useAi ? "沒有可套用的 AI 文案改寫，也沒有辨識到可安全隱藏的促購區塊。" : "這個商品頁沒有辨識到可安全隱藏的促購區塊。");
+    }
+    const productInfo: ProductInfo = { name: { id: "dehype-preserved-product-name", value: snapshot.product } };
+    for (const { field, value } of copyRewrites) {
+      if (rebuild.appliedFields.includes(field)) productInfo[field] = { id: `dehype-product-${field}`, value };
     }
     const response: RebuildCurrentProductResponse = {
       type: "DEHYPE_REBUILD_CURRENT_PRODUCT_RESULT",
-      productInfo: { name: { id: "dehype-preserved-product-name", value: snapshot.product } },
-      source: "structural",
-      appliedFields: [],
+      productInfo,
+      source: rebuild.appliedFields.length > 0 ? "model" : "structural",
+      appliedFields: rebuild.appliedFields,
       suppressedElementCount: rebuild.suppressedElementCount,
       deemphasizedElementCount: 0,
+      ...(fallbackReason && { fallbackReason }),
     };
     activeRebuild = rebuild;
     activeResponse = response;
@@ -312,7 +340,7 @@ export function handleContentMessage(
   }
 
   if (message.type === "DEHYPE_REBUILD_CURRENT_PRODUCT") {
-    void rebuildCurrentProduct().then(sendResponse);
+    void rebuildCurrentProduct(message.useAiForTaiwanRetail).then(sendResponse);
     return true;
   }
   if (isTaiwanRetailOrigin(window.location.href)) {

@@ -17,7 +17,7 @@ interface NeutralizeWorkflowOptions {
 export async function runNeutralizeWorkflow({
   productValues,
   storage,
-  fetchImpl = fetch,
+  fetchImpl = (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(12_000) }),
 }: NeutralizeWorkflowOptions): Promise<NeutralizedProductValues> {
   const settings = await loadAiSettings(storage);
 
