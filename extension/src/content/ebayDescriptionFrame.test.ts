@@ -4,7 +4,9 @@ import { EBAY_DESCRIPTION_FRAME } from "../shared/ebayDescription";
 import { listenForEbayDescription } from "./ebayDescriptionFrame";
 
 it("only rewrites the listed item’s safe description and restores the original text", () => {
-  document.body.innerHTML = `<p>Premium quality stainless steel 600ml bottle.</p>
+  const long = "This insulated bottle uses a stainless steel inner wall and has a removable cap. The finish is silver and the carry handle sits above the lid. Measurements are taken with the lid attached. The neck has a round opening, suitable for pouring into a cup.";
+  document.body.innerHTML = `<p><b>Premium quality</b> stainless steel <strong>600ml</strong> bottle.<br>Holds 600ml.</p>
+    <table><tbody><tr><td><span>Insulated steel</span> shell</td></tr></tbody></table><p>${long}</p>
     <p>Ships from within the United States.</p><p>Contact us at seller@example.test.</p>`;
   const original = document.body.innerHTML;
   const listeners: Array<(message: unknown, sender: unknown, reply: (value: unknown) => void) => void> = [];
@@ -18,10 +20,15 @@ it("only rewrites the listed item’s safe description and restores the original
     };
     expect(send({ action: "scan" }, "100000000001")).toBeUndefined();
     const scan = send({ action: "scan" }) as { token: string; lines: string[] };
-    expect(scan.lines).toEqual(["Premium quality stainless steel 600ml bottle."]);
-    expect(send({ action: "apply", token: scan.token, lines: ["stainless steel 750ml bottle."] })).toBeNull();
-    expect(send({ action: "apply", token: scan.token, lines: ["stainless steel 600ml bottle."] }))
-      .toEqual({ lines: ["stainless steel 600ml bottle."] });
+    const unchanged = ["Holds 600ml.", "Insulated steel shell", long];
+    expect(long.length).toBeGreaterThan(220);
+    expect(scan.lines).toEqual(["Premium quality stainless steel 600ml bottle.", ...unchanged]);
+    expect(send({ action: "apply", token: scan.token, lines: ["stainless steel 750ml bottle.", ...unchanged] })).toBeNull();
+    const bold = document.querySelector("b");
+    expect(send({ action: "apply", token: scan.token, lines: ["stainless steel 600ml bottle.", ...unchanged] }))
+      .toEqual({ lines: ["stainless steel 600ml bottle.", ...unchanged] });
+    expect(document.querySelector("b")).toBe(bold);
+    expect(document.querySelector("br")).toBeTruthy();
     send({ action: "restore", token: scan.token });
     expect(document.body.innerHTML).toBe(original);
   } finally {

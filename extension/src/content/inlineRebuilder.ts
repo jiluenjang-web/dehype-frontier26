@@ -503,6 +503,13 @@ function createPageStyle(
       gap: 3px !important;
       margin-block: 2px !important;
     }
+    [data-dehype-listing-summary] {
+      margin-block: 12px;
+      padding-block-end: 8px;
+      color: inherit;
+    }
+    [data-dehype-listing-summary] h2 { font-size: 1rem; }
+    [data-dehype-listing-summary] ul { margin-block: 6px; padding-inline-start: 1.25rem; }
     [data-dehype-price-line] {
       display: flex !important;
       align-items: baseline !important;

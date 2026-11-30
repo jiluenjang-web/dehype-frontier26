@@ -78,6 +78,7 @@ type ContentResponse =
 let activeRebuild: InlineRebuildHandle | undefined;
 let activeResponse: RebuildCurrentProductResponse | undefined;
 let ebayDescriptionRestoreToken: string | undefined;
+let ebaySpecificsSummary: HTMLElement | undefined;
 let stopNavigationMonitor: (() => void) | undefined;
 let activeRebuildUrl: string | undefined;
 let pendingNeedMatchTimer: number | undefined;
@@ -227,14 +228,19 @@ export function restoreCurrentProduct(): RestoreCurrentProductResponse {
   activeRebuild = undefined;
   activeResponse = undefined;
   taiwanOriginalCopy = undefined;
-  if (ebayDescriptionRestoreToken) {
-    void requestEbayDescription({ action: "restore", token: ebayDescriptionRestoreToken });
-    ebayDescriptionRestoreToken = undefined;
-  }
+  ebaySpecificsSummary?.remove();
+  ebaySpecificsSummary = undefined;
+  void restoreEbayDescription();
   activeRebuildUrl = undefined;
   stopNavigationMonitor?.();
   stopNavigationMonitor = undefined;
   return { type: "DEHYPE_RESTORE_CURRENT_PRODUCT_RESULT" };
+}
+
+function restoreEbayDescription(): Promise<unknown> | undefined {
+  const token = ebayDescriptionRestoreToken;
+  ebayDescriptionRestoreToken = undefined;
+  return token ? requestEbayDescription({ action: "restore", token }) : undefined;
 }
 
 async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise<ContentResponse> {
@@ -243,10 +249,13 @@ async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise
   if (!surface) return errorResponse("rebuild", "商品頁尚未載入，請重新整理後再試。");
   let rebuild: InlineRebuildHandle | undefined;
   let frameRestoreToken: string | undefined;
+  let summary: HTMLElement | undefined;
   try {
     const snapshot = readPromotionPage(document, pageUrl);
-    const copy = useAi ? readTaiwanProductCopy(surface, retailer) : [];
-    const frame = useAi && retailer === "ebay" && !copy.some(({ field }) => field === "description")
+    const visibleCopy = useAi || retailer === "ebay" ? readTaiwanProductCopy(surface, retailer) : [];
+    const copy = useAi ? visibleCopy : [];
+    const hasDescription = visibleCopy.some(({ field }) => field === "description");
+    const frame = useAi && retailer === "ebay" && !hasDescription
       ? await readEbayDescriptionCopy(surface, pageUrl) : undefined;
     let modelValues: ProductInfoValueOnly = {};
     let fallbackReason: string | undefined;
@@ -293,13 +302,16 @@ async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise
       preservedProductSurface: surface,
       onRestore: restoreCurrentProduct,
     });
-    const appliedFields = frameDescription ? [...rebuild.appliedFields, "description" as const] : rebuild.appliedFields;
+    const specifics = retailer === "ebay" && !hasDescription && !frame ? readEbayItemSpecifics(surface) : undefined;
+    if (specifics) summary = addEbaySpecificsSummary(surface, specifics);
+    const description = frameDescription ?? (summary ? specifics : undefined);
+    const appliedFields = description ? [...rebuild.appliedFields, "description" as const] : rebuild.appliedFields;
     if (rebuild.suppressedElementCount === 0 && rebuild.rewrittenElementCount === 0 && rebuild.deemphasizedElementCount === 0 && appliedFields.length === 0) {
       rebuild.restore();
       return errorResponse("rebuild", useAi ? "沒有可套用的 AI 文案改寫，也沒有辨識到可安全隱藏的促購區塊。" : "這個商品頁沒有辨識到可安全隱藏的促購區塊。");
     }
     const productInfo: ProductInfo = { name: { id: "dehype-preserved-product-name", value: snapshot.product } };
-    if (frameDescription) productInfo.description = { id: "dehype-product-description", value: frameDescription };
+    if (description) productInfo.description = { id: "dehype-product-description", value: description };
     for (const { field, parts } of copy) {
       if (rebuild.appliedFields.includes(field)) {
         productInfo[field] = { id: `dehype-product-${field}`, value: parts.map(({ node }) => node.data.trim()).join("\n") };
@@ -308,7 +320,7 @@ async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise
     const response: RebuildCurrentProductResponse = {
       type: "DEHYPE_REBUILD_CURRENT_PRODUCT_RESULT",
       productInfo,
-      source: appliedFields.length > 0 ? "model" : "structural",
+      source,
       appliedFields,
       suppressedElementCount: rebuild.suppressedElementCount,
       deemphasizedElementCount: rebuild.deemphasizedElementCount,
@@ -318,6 +330,7 @@ async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise
     activeRebuild = rebuild;
     activeResponse = response;
     ebayDescriptionRestoreToken = frameRestoreToken;
+    ebaySpecificsSummary = summary;
     if (rebuild.appliedFields.length > 0) {
       taiwanOriginalCopy = { name: snapshot.product, description: copy.find(({ field }) => field === "description")?.value };
     }
@@ -325,16 +338,41 @@ async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise
     return response;
   } catch (error) {
     rebuild?.restore();
+    summary?.remove();
     if (frameRestoreToken) void requestEbayDescription({ action: "restore", token: frameRestoreToken });
     return errorResponse("rebuild", error instanceof Error ? error.message : String(error));
   }
+}
+
+function addEbaySpecificsSummary(surface: HTMLElement, specifics: string): HTMLElement | undefined {
+  const title = surface.querySelector('.x-item-title, h1.x-item-title__mainTitle');
+  if (!title) return undefined;
+  const summary = document.createElement("section");
+  summary.setAttribute("data-dehype-listing-summary", "");
+  const heading = document.createElement("h2");
+  heading.textContent = "Product details from item specifics";
+  const list = document.createElement("ul");
+  for (const fact of specifics.split("\n")) {
+    const item = document.createElement("li");
+    item.textContent = fact;
+    list.append(item);
+  }
+  summary.append(heading, list);
+  title.after(summary);
+  return summary;
 }
 
 async function readEbayDescriptionCopy(surface: HTMLElement, pageUrl: string): Promise<{ token: string; lines: string[] } | undefined> {
   const frame = surface.querySelector<HTMLIFrameElement>('iframe#desc_ifr');
   const itemId = frame && ebayDescriptionItem(frame.src);
   if (!itemId || itemId !== taiwanSearchProductLink("ebay", pageUrl)?.productId) return undefined;
-  const result = await requestEbayDescription({ action: "scan" });
+  let result = await requestEbayDescription({ action: "scan" });
+  // The description frame can be present before its content script starts.
+  for (let attempt = 0; attempt < 3 && (result === undefined || (isRecord(result) && result.unavailable === true)); attempt += 1) {
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+    if (window.location.href !== pageUrl || !frame.isConnected) return undefined;
+    result = await requestEbayDescription({ action: "scan" });
+  }
   if (isRecord(result) && typeof result.token === "string" && isEbayDescriptionOperation({ action: "restore", token: result.token }) &&
     isEbayDescriptionLines(result.lines)) return { token: result.token, lines: result.lines };
   return undefined;
@@ -463,7 +501,13 @@ export function handleContentMessage(
     return false;
   }
   if (message.type === "DEHYPE_RESTORE_CURRENT_PRODUCT") {
-    sendResponse(restoreCurrentProduct());
+    const frameRestore = restoreEbayDescription();
+    const restored = restoreCurrentProduct();
+    if (frameRestore) {
+      void frameRestore.then(() => sendResponse(restored));
+      return true;
+    }
+    sendResponse(restored);
     return false;
   }
 

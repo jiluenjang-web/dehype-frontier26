@@ -109,7 +109,11 @@ different currencies are kept apart, and eBay comparisons use fixed-price
 listings. Auction bids, shipping estimates, account and checkout pages stay
 outside these comparisons. The eBay AI neutralization option can also read
 short, public product wording in the item's official `itm.ebaydesc.com`
-description frame. It skips seller contact, purchase and shipping terms.
+description frame, including formatted paragraphs, lists, and table cells.
+It skips seller contact, purchase and shipping terms. When the listing has no
+readable product description, Neutralize shows a separately labeled summary
+from its visible item specifics. Restore removes that summary and restores
+rewritten description text.
 The additional content-script paths are product and search routes on the US
 sites and the official eBay item-description frame. Product URLs in replay drop tracking parameters and search tabs run
 only when comparison is requested. No separate retailer API permissions are

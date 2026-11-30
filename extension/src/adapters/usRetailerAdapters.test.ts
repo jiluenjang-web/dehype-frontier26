@@ -65,6 +65,15 @@ describe("Amazon.com and eBay.com", () => {
     expect(readPromotionPage(document, "https://www.ebay.com/itm/366731036386").currentPrice).toBeUndefined();
   });
 
+  it("reads the public eBay item-specific columns and keeps only useful facts", () => {
+    document.body.innerHTML = `<main><dl class="ux-layout-section-evo__item--description-list">
+      <div class="ux-layout-section-evo__col"><dt>Condition</dt><dd>New: A brand-new unused item.</dd></div>
+      <div class="ux-layout-section-evo__col"><dt>Material</dt><dd>Stainless Steel</dd></div>
+      <div class="ux-layout-section-evo__col"><dt>Color</dt><dd>Does Not Apply</dd></div>
+      <div class="ux-layout-section-evo__col"><dt>Seller email</dt><dd>seller@example.com</dd></div></dl></main>`;
+    expect(readEbayItemSpecifics(document.querySelector("main")!)).toBe("Condition: New\nMaterial: Stainless Steel");
+  });
+
   it("keeps Amazon currencies separate and excludes sponsored and reference prices", () => {
     document.body.innerHTML = [["B0DPXYBWPD", "TWD 791.41", ""], ["B0DPXYBWPE", "$29.99", ""],
       ["B0DPXYBWPF", "$49.99", ""], ["B0DPXYBWPG", "$4.00", '<span class="puis-sponsored-label-text">Sponsored</span>']]

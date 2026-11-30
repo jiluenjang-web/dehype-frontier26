@@ -61,14 +61,16 @@ function referencePrice(root: Element, retailer: UsRetailer, currency: string) {
 }
 
 export function readEbayItemSpecifics(root: HTMLElement): string | undefined {
-  const rows = root.querySelectorAll('.ux-layout-section-evo__item--description-list dl, .ux-layout-section-evo__item--description-list [class*="ux-labels-values"]');
   const facts = new Set<string>();
-  for (const row of rows) {
-    const label = row.querySelector("dt");
-    const value = row.querySelector("dd");
-    if (!label || !value || !/^(?:brand|type|color|material|capacity|size|model|condition|style|features)$/i.test(visibleProductText(label))) continue;
-    const fact = visibleProductText(value).slice(0, 100);
-    if (fact) facts.add(`${visibleProductText(label)}: ${fact}`);
+  for (const label of root.querySelectorAll('.ux-layout-section-evo__item--description-list dt')) {
+    const key = visibleProductText(label);
+    if (!/^(?:brand|type|color|material|capacity|size|model|condition|style|features|shape|metal type|drinkware type)$/i.test(key)) continue;
+    const value = label.nextElementSibling?.matches('dd') ? label.nextElementSibling
+      : label.parentElement?.querySelector(':scope > dd');
+    if (!value) continue;
+    const raw = visibleProductText(value);
+    const fact = /^condition$/i.test(key) ? raw.split(/:\s/, 1)[0] : raw.slice(0, 100);
+    if (fact && !/^(?:does not apply|not applicable|n\/a|[-–])$/i.test(fact)) facts.add(`${key}: ${fact}`);
   }
   return facts.size ? [...facts].slice(0, 6).join("\n") : undefined;
 }

@@ -1,5 +1,8 @@
 export const EBAY_DESCRIPTION_REQUEST = "DEHYPE_EBAY_DESCRIPTION_REQUEST";
 export const EBAY_DESCRIPTION_FRAME = "DEHYPE_EBAY_DESCRIPTION_FRAME";
+export const EBAY_DESCRIPTION_LIMIT = 600;
+export const EBAY_DESCRIPTION_LINE_LIMIT = 450;
+export const EBAY_DESCRIPTION_MAX_LINES = 6;
 
 export type EbayDescriptionOperation = { action: "scan" } | { action: "restore"; token: string }
   | { action: "apply"; token: string; lines: string[] };
@@ -22,6 +25,6 @@ export function isEbayDescriptionOperation(value: unknown): value is EbayDescrip
 }
 
 export function isEbayDescriptionLines(value: unknown): value is string[] {
-  return Array.isArray(value) && value.length > 0 && value.length <= 6 && value.every((line) =>
-    typeof line === "string" && line.length <= 220 && !/[\r\n]/.test(line)) && value.join("\n").length <= 600;
+  return Array.isArray(value) && value.length > 0 && value.length <= EBAY_DESCRIPTION_MAX_LINES && value.every((line) =>
+    typeof line === "string" && line.length <= EBAY_DESCRIPTION_LINE_LIMIT && !/[\r\n]/.test(line)) && value.join("\n").length <= EBAY_DESCRIPTION_LIMIT;
 }

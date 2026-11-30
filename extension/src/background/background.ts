@@ -62,7 +62,7 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
       if (sender.frameId !== 0 || sender.tab?.id === undefined || product?.retailer !== "ebay" ||
         !isEbayDescriptionOperation(message.operation)) return false;
       void chrome.tabs.sendMessage(sender.tab.id, { type: EBAY_DESCRIPTION_FRAME, itemId: product.productId, operation: message.operation })
-        .then(sendResponse, () => sendResponse(null));
+        .then(sendResponse, () => sendResponse({ unavailable: true }));
       return true;
     }
     if (isRecord(message) && message.type === AUDIT_AI_REQUEST && isAuditLines(message.lines)) {
