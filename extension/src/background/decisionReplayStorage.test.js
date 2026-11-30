@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   appendDecisionEvent,
   loadDecisionSession,
+  resetDecisionSession,
 } from "./decisionReplayStorage.js";
 import { createDecisionEvent } from "../shared/decisionReplay.ts";
 
@@ -40,5 +41,14 @@ describe("Decision Replay storage", () => {
       leftAt: 5000,
     });
     expect(await loadDecisionSession(storage)).toEqual(session);
+  });
+
+  it("does not recreate a cleared view when its late completion arrives", async () => {
+    const storage = createStorage();
+    const first = createDecisionEvent("PRODUCT_VIEW", 1000, { productId: "shopee:1.2" });
+    await appendDecisionEvent(first, storage);
+    await resetDecisionSession(storage);
+    const session = await appendDecisionEvent({ ...first, leftAt: 5000, durationMs: 4000 }, storage);
+    expect(session.events).toEqual([]);
   });
 });

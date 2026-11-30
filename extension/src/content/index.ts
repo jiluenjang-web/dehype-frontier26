@@ -42,13 +42,10 @@ import {
   summarizePrices,
 } from "../shared/priceComparison";
 import { DecisionReplayRecorder } from "./decisionReplayRecorder";
+import { createTaiwanReplayAdapter } from "../adapters/taiwanReplayAdapter";
 
 const searchAdapter = new TemuSearchAdapter();
 const SEARCH_STATE_KEY = "dehype-price-search-state";
-const decisionReplayRecorder = new DecisionReplayRecorder({
-  document,
-  adapter: productAdapter,
-});
 const EXTRACTION_TIMEOUT_MS = 1_500;
 const EXTRACTION_DEBOUNCE_MS = 75;
 const NEED_MATCH_TRIGGER_DEBOUNCE_MS = 250;
@@ -881,11 +878,16 @@ if (
   !window.__dehypeContentScriptInitialized
 ) {
   window.__dehypeContentScriptInitialized = true;
-  const promotionOnly = isTaiwanRetailOrigin(window.location.href);
+  const url = window.location.href;
+  const taiwan = isTaiwanRetailOrigin(url);
+  const retailer = taiwanProductRetailer(url) ?? readTaiwanSearchLocation(url)?.retailer;
+  const recorder = retailer
+    ? new DecisionReplayRecorder({ document, adapter: createTaiwanReplayAdapter(retailer) })
+    : !taiwan ? new DecisionReplayRecorder({ document, adapter: productAdapter }) : undefined;
   chrome.runtime.onMessage.addListener(
     (message: unknown, _sender, sendResponse): boolean => {
       if (
-        !promotionOnly && typeof message === "object" &&
+        recorder && typeof message === "object" &&
         message !== null &&
         "type" in message &&
         message.type === "DEHYPE_REPLAY_STOP_VIEW"
@@ -894,20 +896,21 @@ if (
           "leftAt" in message && typeof message.leftAt === "number"
             ? message.leftAt
             : undefined;
-        decisionReplayRecorder.stopActiveView(leftAt);
+        const eventId = "eventId" in message && typeof message.eventId === "string" ? message.eventId : undefined;
+        recorder.stopActiveView(leftAt, eventId);
         sendResponse({ type: "DEHYPE_REPLAY_STOP_VIEW_RESULT" });
         return false;
       }
       return handleContentMessage(message, sendResponse);
     },
   );
-  if (!promotionOnly) {
+  if (recorder) {
     window.__dehypeStopDecisionReplayRecorder?.();
-    decisionReplayRecorder.start();
+    recorder.start();
     window.__dehypeStopDecisionReplayRecorder = () =>
-      decisionReplayRecorder.stop();
-    void resumeDomSearch();
+      recorder.stop();
   }
+  if (!taiwan) void resumeDomSearch();
   startNeedMatchAutomation();
 }
 

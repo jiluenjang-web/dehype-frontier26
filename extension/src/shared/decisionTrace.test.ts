@@ -27,6 +27,22 @@ function view(productId: string, name: string, price: string, timestamp: number,
 }
 
 describe("buildDecisionTrace", () => {
+  it("compares the price at the latest Taiwan buy click in TWD", () => {
+    const session = createDecisionSession(100);
+    session.intent = { budget: "400" };
+    const product = { productId: "shopee:12.34", url: "https://shopee.tw/product/12/34",
+      name: "保溫杯", retailer: "shopee" as const, viewedAt: 200 };
+    session.events = [
+      createDecisionEvent("PRODUCT_VIEW", 200, { productId: product.productId, product: { ...product, currentPrice: "NT$290" } }),
+      createDecisionEvent("ADD_TO_CART", 300, { productId: product.productId, product: { ...product, currentPrice: "NT$290" } }),
+      createDecisionEvent("CHECKOUT", 400, { productId: product.productId, product: { ...product, currentPrice: "NT$450" } }),
+    ];
+    expect(buildDecisionTrace(session)).toMatchObject({ finalPrice: 450, finalPriceLabel: "NT$450",
+      budgetAlignment: { currency: "TWD", difference: -50, status: "over-budget" } });
+    session.intent = { budget: "USD 400" };
+    expect(buildDecisionTrace(session).budgetAlignment).toBeUndefined();
+  });
+
   it("computes deterministic journey metrics", () => {
     const session = createDecisionSession(1000);
     session.intent = { budget: "$30" };

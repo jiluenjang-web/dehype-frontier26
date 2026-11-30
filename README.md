@@ -85,7 +85,18 @@ original listing from a product-page comparison, and displays the price
 distribution in TWD. Prices exclude separately applied coupons and shipping.
 If the retailer blocks the background tab or the keyword is too specific,
 open the official search from the panel and use **Price Comparing** again
-from the retailer's search results. Decision Replay still runs on Temu.
+from the retailer's search results.
+
+**Analysis → Decision Replay** uses one local session for all four retailers.
+The Taiwan adapters record visible product visits and their duration, supported
+product link clicks, selected option changes, and recognized cart or buy button
+clicks within the product area. The timeline shows the retailer, available
+option and listed TWD price. Visible promotion cues can accompany a product
+record. Button clicks represent interactions with the product page. Orders,
+checkout forms, account pages and hidden comparison tabs are outside recording.
+Tracking parameters are dropped from stored Taiwan product links. The local
+replay is available without AI. The separate **Analyze with Gemini** action
+sends a replay summary only when Gemini and remote consent are configured.
 
 ### Run the demo
 

@@ -6,15 +6,22 @@ import {
   type PersuasionRecord,
 } from "../shared/decisionReplay";
 import type { ProductInfo } from "../shared/productInfo";
+import { cleanAuditText } from "../shared/promotionAudit";
 import {
   DEHYPE_ELEMENT_ID,
   type NeutralizationTarget,
   type ProductAdapter,
 } from "../adapters/productAdapter";
 
+type ReplayAdapter = Pick<ProductAdapter, "isSupportedPage" | "findNeutralizationTargets"> & {
+  extractProductInfo(document: Document, url: string): ProductInfo & { selectedVariant?: string };
+  isLinkSourcePage?(url: string): boolean;
+  findInteractionRoot?(document: Document): HTMLElement | undefined;
+};
+
 interface ReplayRecorderOptions {
   document: Document;
-  adapter: ProductAdapter;
+  adapter: ReplayAdapter;
   sendEvent?: (event: DecisionEvent) => void;
   now?: () => number;
 }
@@ -30,13 +37,14 @@ const replayElementIds = new WeakMap<Element, string>();
 
 export class DecisionReplayRecorder {
   private readonly document: Document;
-  private readonly adapter: ProductAdapter;
+  private readonly adapter: ReplayAdapter;
   private readonly sendEvent: (event: DecisionEvent) => void;
   private readonly now: () => number;
   private readonly onClickBound: (event: MouseEvent) => void;
   private readonly onChangeBound: (event: Event) => void;
   private readonly onNavigationBound: () => void;
   private readonly onPageHideBound: () => void;
+  private readonly onVisibilityBound: () => void;
   private observer: MutationObserver | undefined;
   private refreshTimer: number | undefined;
   private activeView: ActiveView | undefined;
@@ -52,13 +60,16 @@ export class DecisionReplayRecorder {
       void globalThis.chrome?.runtime?.sendMessage({
         type: "DEHYPE_REPLAY_APPEND_EVENT",
         event,
+      }).catch(() => {
+        // Extension reloads and tab closure can end the message channel.
       });
     });
     this.now = options.now ?? (() => Date.now());
     this.onClickBound = (event) => this.recordClick(event);
     this.onChangeBound = (event) => this.recordChange(event);
     this.onNavigationBound = () => this.scheduleRefresh();
-    this.onPageHideBound = () => this.stop();
+    this.onPageHideBound = () => this.adapter.isLinkSourcePage ? this.finishActiveView(this.now()) : this.stop();
+    this.onVisibilityBound = () => this.refresh();
   }
 
   public start(): void {
@@ -69,6 +80,10 @@ export class DecisionReplayRecorder {
     window.addEventListener("popstate", this.onNavigationBound);
     window.addEventListener("hashchange", this.onNavigationBound);
     window.addEventListener("pagehide", this.onPageHideBound);
+    if (this.adapter.isLinkSourcePage) {
+      this.document.addEventListener("visibilitychange", this.onVisibilityBound);
+      window.addEventListener("pageshow", this.onVisibilityBound);
+    }
     this.originalPushState = history.pushState;
     this.originalReplaceState = history.replaceState;
     history.pushState = (...args) => {
@@ -86,6 +101,7 @@ export class DecisionReplayRecorder {
       childList: true,
       subtree: true,
       characterData: true,
+      ...(this.adapter.isLinkSourcePage && { attributes: true, attributeFilter: ["aria-checked", "aria-pressed", "aria-selected", "class", "data-dehype-suppressed"] }),
     });
     this.refresh();
   }
@@ -100,6 +116,8 @@ export class DecisionReplayRecorder {
     window.removeEventListener("popstate", this.onNavigationBound);
     window.removeEventListener("hashchange", this.onNavigationBound);
     window.removeEventListener("pagehide", this.onPageHideBound);
+    this.document.removeEventListener("visibilitychange", this.onVisibilityBound);
+    window.removeEventListener("pageshow", this.onVisibilityBound);
     if (this.originalPushState) history.pushState = this.originalPushState;
     if (this.originalReplaceState) history.replaceState = this.originalReplaceState;
     this.finishActiveView(this.now());
@@ -108,12 +126,12 @@ export class DecisionReplayRecorder {
   public refresh(): void {
     if (this.stopped) return;
     const url = globalThis.location?.href ?? this.currentUrl;
-    if (!this.adapter.isSupportedPage(url)) {
+    if ((this.adapter.isLinkSourcePage && this.document.visibilityState !== "visible") || !this.adapter.isSupportedPage(url)) {
       this.finishActiveView(this.now());
       this.currentUrl = url;
       return;
     }
-    let productInfo: ProductInfo;
+    let productInfo: ReturnType<ReplayAdapter["extractProductInfo"]>;
     try {
       productInfo = this.adapter.extractProductInfo(this.document, url);
     } catch {
@@ -126,6 +144,18 @@ export class DecisionReplayRecorder {
       this.persuasionRecords(),
     );
     if (this.activeView?.productId === snapshot.productId) {
+      const previous = this.activeView.snapshot;
+      if (this.adapter.isLinkSourcePage && previous.persuasion?.length) {
+        const encountered = new Map(previous.persuasion.map((record) => [record.elemId, record]));
+        for (const record of snapshot.persuasion ?? []) {
+          const existing = encountered.get(record.elemId);
+          encountered.set(record.elemId, { ...record, neutralized: Boolean(existing?.neutralized || record.neutralized) });
+        }
+        snapshot.persuasion = [...encountered.values()].slice(0, 12);
+      }
+      if (snapshot.selectedVariant && snapshot.selectedVariant !== previous.selectedVariant) {
+        this.emit(createDecisionEvent("VARIANT_CHANGE", snapshot.viewedAt, { productId: snapshot.productId, product: snapshot }));
+      }
       this.activeView.snapshot = snapshot;
       this.currentUrl = url;
       return;
@@ -145,11 +175,13 @@ export class DecisionReplayRecorder {
     this.emit(event);
   }
 
-  public stopActiveView(leftAt?: number): void {
+  public stopActiveView(leftAt?: number, eventId?: string): void {
+    if (eventId && this.activeView?.event.id !== eventId) return;
     this.finishActiveView(leftAt ?? this.now());
   }
 
   private scheduleRefresh(): void {
+    if (this.adapter.isLinkSourcePage && this.refreshTimer !== undefined) return;
     if (this.refreshTimer !== undefined) window.clearTimeout(this.refreshTimer);
     this.refreshTimer = window.setTimeout(() => {
       this.refreshTimer = undefined;
@@ -173,10 +205,14 @@ export class DecisionReplayRecorder {
     const target = event.target;
     if (!(target instanceof Element)) return;
 
+    const scoped = Boolean(this.adapter.isLinkSourcePage);
+    const url = globalThis.location?.href ?? this.currentUrl;
+    if (this.adapter.isLinkSourcePage && (!event.isTrusted || this.document.visibilityState !== "visible" || !this.adapter.isLinkSourcePage(url))) return;
     const productLink = findProductLink(target, this.adapter);
     if (productLink) {
       if (this.activeView) this.finishActiveView(this.now());
-      const productName = productNameForLink(productLink);
+      const rawName = productNameForLink(productLink);
+      const productName = scoped ? cleanAuditText(rawName) : rawName;
       if (productName) {
         const product = productSnapshotFromInfo(
           productLink.href,
@@ -193,7 +229,14 @@ export class DecisionReplayRecorder {
       return;
     }
 
-    const action = actionForElement(target);
+    if (scoped) {
+      const surface = this.adapter.findInteractionRoot?.(this.document);
+      if (!surface?.contains(target)) return;
+      this.refresh();
+      if (!this.activeView) return;
+    }
+    const action = scoped ? taiwanReplayAction(target) : actionForElement(target);
+    if (scoped && !action) this.scheduleRefresh();
     if (!action) return;
     const elemId = elementId(target);
     this.emit(
@@ -212,6 +255,10 @@ export class DecisionReplayRecorder {
   private recordChange(event: Event): void {
     const target = event.target;
     if (!(target instanceof Element) || !this.activeView) return;
+    if (this.adapter.findInteractionRoot) {
+      if (event.isTrusted && this.adapter.findInteractionRoot(this.document)?.contains(target) && isVariantControl(target)) this.scheduleRefresh();
+      return;
+    }
     const elemId = elementId(target);
     if (!elemId || !isVariantControl(target)) return;
     this.emit(
@@ -225,7 +272,7 @@ export class DecisionReplayRecorder {
 
   private persuasionRecords(): PersuasionRecord[] {
     const targets = this.adapter.findNeutralizationTargets(this.document);
-    return targets.map((target) => persuasionRecord(target));
+    return targets.map((target) => persuasionRecord(target, Boolean(this.adapter.isLinkSourcePage)));
   }
 
   private emit(event: DecisionEvent): void {
@@ -247,6 +294,23 @@ function actionForElement(element: Element): DecisionAction | undefined {
   return undefined;
 }
 
+export function taiwanReplayAction(element: Element): DecisionAction | undefined {
+  const control = element.closest('button, [role="button"], a, [data-regression^="product_button_"], input[type="button"]');
+  if (!control || control.matches(':disabled, [aria-disabled="true"]')) return undefined;
+  const regression = control.getAttribute("data-regression");
+  if (regression === "product_button_addToCart") return "ADD_TO_CART";
+  if (regression === "product_button_buyNow") return "CHECKOUT";
+  const inputValue = control instanceof HTMLInputElement ? control.value : undefined;
+  for (const label of [control.getAttribute("aria-label"), control.getAttribute("title"), inputValue, control.textContent]) {
+    const text = label?.normalize("NFKC").replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    if (/^(?:加入購物車|加入購物袋|放入購物車|加到購物車|Add to cart|Add to bag)$/i.test(text)) return "ADD_TO_CART";
+    if (/^(?:立即購買|直接購買|立即訂購|結帳|Buy now|Checkout)$/i.test(text)) return "CHECKOUT";
+    if (/^(?:移除購物車|從購物車移除|Remove from cart)$/i.test(text)) return "REMOVE_FROM_CART";
+  }
+  return undefined;
+}
+
 function isVariantControl(element: Element): boolean {
   return Boolean(
     element.matches(
@@ -261,7 +325,7 @@ function elementId(element: Element): string | undefined {
   return undefined;
 }
 
-function persuasionRecord(target: NeutralizationTarget): PersuasionRecord {
+function persuasionRecord(target: NeutralizationTarget, redact: boolean): PersuasionRecord {
   const id = replayElementId(target.element);
   const originalText = (target.element.textContent ?? "")
     .replace(/\s+/g, " ")
@@ -271,7 +335,7 @@ function persuasionRecord(target: NeutralizationTarget): PersuasionRecord {
     elemId: id,
     persuasionType: target.reason,
     strength: "rule-detected",
-    originalText,
+    originalText: redact ? cleanAuditText(originalText) : originalText,
     neutralized: Boolean(
       target.element.hasAttribute("data-dehype-suppressed") ||
         target.element.hasAttribute("data-dehype-deemphasized"),
@@ -289,7 +353,7 @@ function replayElementId(element: Element): string {
 
 function findProductLink(
   element: Element,
-  adapter: ProductAdapter,
+  adapter: ReplayAdapter,
 ): HTMLAnchorElement | undefined {
   const link = element.closest("a[href]");
   return link instanceof HTMLAnchorElement && adapter.isSupportedPage(link.href)

@@ -1,7 +1,9 @@
 import { runNeutralizeWorkflow } from "./neutralizeWorkflow.js";
 import { runNeedMatchWorkflow } from "./needMatchWorkflow.js";
 import { analyzeNeedMatch, classifyPromotionWording, type ProviderFetch } from "./aiProvider.js";
-import { taiwanProductRetailer } from "../adapters/promotionPageAdapters.js";
+import { isTaiwanRetailOrigin, taiwanProductRetailer } from "../adapters/promotionPageAdapters.js";
+import { readTaiwanSearchLocation, taiwanProductIdentity, taiwanSearchRetailerForOrigin } from "../shared/taiwanPriceSearch.js";
+import { isDecisionEvent, type DecisionEvent } from "../shared/decisionReplay.js";
 import { TAIWAN_NEED_MATCH_AI } from "../shared/taiwanNeedMatch.js";
 import { loadUserNeed } from "../shared/userNeed.js";
 import { getAiSettingsStatus, loadAiSettings } from "../shared/aiSettings.js";
@@ -27,6 +29,14 @@ interface NeutralizeWorkflowDependencies {
   storage?: chrome.storage.StorageArea;
   fetchImpl?: ProviderFetch;
   createAnalysisId?: () => string;
+}
+
+let replayUpdates: Promise<unknown> = Promise.resolve();
+
+function queueReplayUpdate<T>(update: () => Promise<T>): Promise<T> {
+  const next = replayUpdates.then(update);
+  replayUpdates = next.catch(() => undefined);
+  return next;
 }
 
 interface NeutralizeWorkflowResult {
@@ -63,7 +73,7 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     }
 
     if (isRecord(message) && message.type === "DEHYPE_REPLAY_GET_SESSION") {
-      void loadDecisionSession().then((session) =>
+      void queueReplayUpdate(() => loadDecisionSession()).then((session) =>
         sendResponse({ type: "DEHYPE_REPLAY_SESSION_RESULT", session }),
       );
       return true;
@@ -72,14 +82,27 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     if (
       isRecord(message) &&
       message.type === "DEHYPE_REPLAY_APPEND_EVENT" &&
-      isRecord(message.event)
+      isDecisionEvent(message.event)
     ) {
+      const url = sender.url ?? "";
+      if (isTaiwanRetailOrigin(url)) {
+        const productRetailer = taiwanProductRetailer(url);
+        const completing = message.event.action === "PRODUCT_VIEW" && message.event.durationMs !== undefined;
+        const retailer = completing ? taiwanSearchRetailerForOrigin(url) : productRetailer ?? readTaiwanSearchLocation(url)?.retailer;
+        const product = message.event.product;
+        const identity = typeof product?.url === "string" && taiwanProductIdentity(product.url);
+        if (sender.frameId !== 0 || !retailer || !identity || identity.retailer !== retailer || product?.retailer !== retailer ||
+          message.event.productId !== `${retailer}:${identity.productId}` ||
+          (!completing && message.event.action !== "PRODUCT_CLICK" && (!productRetailer || identity.productId !== taiwanProductIdentity(url)?.productId))) return false;
+      }
       const event =
         sender.tab?.id === undefined
           ? message.event
           : { ...message.event, tabId: sender.tab.id };
-      void finishOtherTabViews(event)
-        .then(() => appendDecisionEvent(event))
+      void queueReplayUpdate(async () => {
+        await finishOtherTabViews(event);
+        return appendDecisionEvent(event);
+      })
         .then((session) => {
           sendResponse({ type: "DEHYPE_REPLAY_SESSION_RESULT", session });
           broadcastReplaySession(session);
@@ -88,21 +111,21 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
     }
 
     if (isRecord(message) && message.type === "DEHYPE_REPLAY_END_SESSION") {
-      void endDecisionSession().then((session) =>
+      void queueReplayUpdate(() => endDecisionSession()).then((session) =>
         sendResponse({ type: "DEHYPE_REPLAY_SESSION_RESULT", session }),
       );
       return true;
     }
 
     if (isRecord(message) && message.type === "DEHYPE_REPLAY_RESET_SESSION") {
-      void resetDecisionSession().then((session) =>
+      void queueReplayUpdate(() => resetDecisionSession()).then((session) =>
         sendResponse({ type: "DEHYPE_REPLAY_SESSION_RESULT", session }),
       );
       return true;
     }
 
     if (isRecord(message) && message.type === "DEHYPE_REPLAY_ANALYZE") {
-      void loadDecisionSession()
+      void queueReplayUpdate(() => loadDecisionSession())
         .then((session) => analyzeDecisionReplay(session))
         .then((result) =>
           sendResponse({ type: "DEHYPE_REPLAY_ANALYSIS_RESULT", result }),
@@ -175,14 +198,14 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
 
 if (typeof chrome !== "undefined" && chrome.tabs?.onRemoved) {
   chrome.tabs.onRemoved.addListener((tabId) => {
-    void finishDecisionViewsForTab(tabId).then(broadcastReplaySession);
+    void queueReplayUpdate(() => finishDecisionViewsForTab(tabId)).then(broadcastReplaySession);
   });
 }
 
-async function finishOtherTabViews(event: Record<string, unknown>): Promise<void> {
+async function finishOtherTabViews(event: DecisionEvent): Promise<void> {
   if (event.action !== "PRODUCT_VIEW" || event.durationMs !== undefined) return;
   const session = await loadDecisionSession();
-  const tabIds = new Set<number>();
+  const views = new Map<number, string>();
   let changed = false;
   const timestamp = typeof event.timestamp === "number" ? event.timestamp : Date.now();
   const events = session.events.map((candidate) => {
@@ -190,11 +213,11 @@ async function finishOtherTabViews(event: Record<string, unknown>): Promise<void
       candidate.action !== "PRODUCT_VIEW" ||
       candidate.durationMs !== undefined ||
       typeof candidate.tabId !== "number" ||
-      candidate.tabId === event.tabId
+      candidate.tabId === event.tabId || candidate.product?.retailer !== undefined
     ) {
       return candidate;
     }
-    tabIds.add(candidate.tabId);
+    views.set(candidate.tabId, candidate.id);
     changed = true;
     return {
       ...candidate,
@@ -205,13 +228,13 @@ async function finishOtherTabViews(event: Record<string, unknown>): Promise<void
   if (changed) {
     const next = { ...session, events };
     await chrome.storage.local.set({ decisionReplaySession: next });
-    broadcastReplaySession(next);
   }
-  await Promise.all(
-    [...tabIds].map(async (tabId) => {
+  void Promise.all(
+    [...views].map(async ([tabId, eventId]) => {
       try {
         await chrome.tabs.sendMessage(tabId, {
           type: "DEHYPE_REPLAY_STOP_VIEW",
+          eventId,
           leftAt: timestamp,
         });
       } catch {

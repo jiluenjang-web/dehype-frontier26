@@ -71,6 +71,19 @@ export function taiwanSearchProductLink(retailer: TaiwanRetailer, rawUrl: string
   return partner?.[1] && partner[2] ? { productId: partner[2], productUrl: `${origin}/TP/${partner[1]}/goodsDetail/${partner[2]}` } : undefined;
 }
 
+export function taiwanProductIdentity(url: string): { retailer: TaiwanRetailer; productId: string; productUrl: string } | undefined {
+  for (const retailer of ["shopee", "momo", "pchome"] as const) {
+    const link = taiwanSearchProductLink(retailer, url);
+    if (link) return { retailer, ...link };
+  }
+  return undefined;
+}
+
+export function taiwanSearchRetailerForOrigin(rawUrl: string): TaiwanRetailer | undefined {
+  const url = parseHttps(rawUrl);
+  return url && (["shopee", "momo", "pchome"] as const).find((retailer) => sites[retailer].hosts.includes(url.hostname));
+}
+
 export function taiwanSearchKeyword(title: string): string {
   return title.normalize("NFKC")
     .replace(/\[[^\]]*(?:限時|優惠|熱銷|折扣|免運|現貨|新品|推薦|最低價)[^\]]*\]|【[^】]*(?:限時|優惠|熱銷|折扣|免運|現貨|新品|推薦|最低價)[^】]*】/g, " ")

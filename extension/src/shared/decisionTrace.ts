@@ -1,4 +1,6 @@
 import { parseLocalizedPrice } from "../adapters/temuProductAdapter";
+import { parseTwdPrice } from "./priceComparison";
+import type { TaiwanRetailer } from "./structuredOffers";
 import type {
   DecisionEvent,
   DecisionSession,
@@ -9,6 +11,7 @@ import type {
 export interface DecisionTraceProduct {
   productId: string;
   name?: string;
+  retailer?: TaiwanRetailer;
   currentPrice?: string;
   originalPrice?: string;
   discount?: string;
@@ -33,6 +36,7 @@ export interface BudgetAlignment {
   budget: number;
   finalPrice?: number;
   difference?: number;
+  currency?: "TWD";
   status: "within-budget" | "over-budget" | "unknown";
 }
 
@@ -44,6 +48,7 @@ export interface DecisionTrace {
   revisitCount: number;
   finalProductId?: string;
   finalPrice?: number;
+  finalPriceLabel?: string;
   budgetAlignment?: BudgetAlignment;
   persuasionSignals: PersuasionSignalSummary[];
   intent?: { budget?: number };
@@ -70,7 +75,7 @@ export function buildDecisionTrace(session: DecisionSession): DecisionTrace {
       addPersuasionSignals(current, persuasionMap, productId, product?.persuasion);
     }
 
-    if (event.action === "ADD_TO_CART" || event.action === "REMOVE_FROM_CART") {
+    if (event.action === "ADD_TO_CART" || event.action === "REMOVE_FROM_CART" || event.action === "CHECKOUT") {
       if (productId) {
         const current = getOrCreateProduct(productMap, productId, product);
         if (event.action === "ADD_TO_CART") current.addedToCart = true;
@@ -80,13 +85,18 @@ export function buildDecisionTrace(session: DecisionSession): DecisionTrace {
     }
   }
 
-  const finalProductId = findFinalProductId(session.events);
+  const finalAction = [...session.events].reverse().find((event) =>
+    (event.action === "ADD_TO_CART" || event.action === "CHECKOUT") && event.productId);
+  const finalProductId = finalAction?.productId;
   const finalProduct = finalProductId ? productMap.get(finalProductId) : undefined;
-  const finalPrice = finalProduct?.currentPrice
-    ? parseLocalizedPrice(finalProduct.currentPrice)
+  const isTwd = Boolean(finalAction?.product?.retailer ?? finalProduct?.retailer);
+  const finalPriceLabel = isTwd && finalAction?.product ? finalAction.product.currentPrice
+    : finalAction?.product?.currentPrice ?? finalProduct?.currentPrice;
+  const finalPrice = finalPriceLabel
+    ? isTwd ? parseTwdPrice(finalPriceLabel)?.price : parseLocalizedPrice(finalPriceLabel)
     : undefined;
   const budget = session.intent?.budget
-    ? parseLocalizedPrice(session.intent.budget)
+    ? isTwd ? parseTwdPrice(session.intent.budget, true)?.price : parseLocalizedPrice(session.intent.budget)
     : undefined;
   const trace: DecisionTrace = {
     products: [...productMap.values()].map((product) => ({
@@ -102,6 +112,7 @@ export function buildDecisionTrace(session: DecisionSession): DecisionTrace {
     revisitCount: countRevisits(sequence),
     ...(finalProductId ? { finalProductId } : {}),
     ...(finalPrice !== undefined ? { finalPrice } : {}),
+    ...(finalPriceLabel && { finalPriceLabel }),
     persuasionSignals: [...persuasionMap.values()],
     ...(budget !== undefined ? { intent: { budget } } : {}),
   };
@@ -112,6 +123,7 @@ export function buildDecisionTrace(session: DecisionSession): DecisionTrace {
       const difference = Math.round((budget - finalPrice) * 100) / 100;
       trace.budgetAlignment = {
         budget,
+        ...(isTwd && { currency: "TWD" }),
         finalPrice,
         difference,
         status: finalPrice <= budget ? "within-budget" : "over-budget",
@@ -134,6 +146,7 @@ function getOrCreateProduct(
   const created: DecisionTraceProduct = {
     productId,
     ...(snapshot?.name ? { name: snapshot.name } : {}),
+    ...(snapshot?.retailer ? { retailer: snapshot.retailer } : {}),
     ...(snapshot?.currentPrice ? { currentPrice: snapshot.currentPrice } : {}),
     ...(snapshot?.originalPrice ? { originalPrice: snapshot.originalPrice } : {}),
     ...(snapshot?.discount ? { discount: snapshot.discount } : {}),
@@ -152,6 +165,7 @@ function getOrCreateProduct(
 function enrichProduct(product: DecisionTraceProduct, snapshot?: ProductReplaySnapshot): void {
   if (!snapshot) return;
   if (product.name === undefined && snapshot.name) product.name = snapshot.name;
+  if (product.retailer === undefined && snapshot.retailer) product.retailer = snapshot.retailer;
   if (product.currentPrice === undefined && snapshot.currentPrice) {
     product.currentPrice = snapshot.currentPrice;
   }
@@ -203,11 +217,4 @@ function countRevisits(sequence: string[]): number {
     seen.add(productId);
   }
   return revisits;
-}
-
-function findFinalProductId(events: DecisionEvent[]): string | undefined {
-  const add = [...events].reverse().find((event) => event.action === "ADD_TO_CART" && event.productId);
-  if (add?.productId) return add.productId;
-  const checkout = [...events].reverse().find((event) => event.action === "CHECKOUT" && event.productId);
-  return checkout?.productId;
 }

@@ -241,6 +241,7 @@ main > section {
 .duration { color: var(--muted); font: 9px "DM Mono", monospace; }
 .event-action { color: var(--red); font: 9px "DM Mono", monospace; text-transform: uppercase; }
 .event-name { display: block; margin-top: 3px; overflow-wrap: anywhere; font-weight: 600; }
+.event-context { display:block; margin-top:3px; color:var(--muted); overflow-wrap:anywhere; }
 .price { font-weight: 700; }
 
 .product-row {

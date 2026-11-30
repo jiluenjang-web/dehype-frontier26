@@ -1,6 +1,7 @@
 import "./sidepanel.css";
 import "./decisionReplay.css";
 import { buildDecisionTrace } from "../shared/decisionTrace.ts";
+import { isTaiwanRetailer, taiwanRetailers } from "../shared/structuredOffers.ts";
 import {
   loadUserNeed,
   USER_NEED_STORAGE_KEY,
@@ -91,7 +92,8 @@ function render() {
 }
 
 function renderTimeline() {
-  const events = session.events.filter((event) => event.action !== "PRODUCT_CLICK" || event.durationMs === undefined);
+  const events = session.events.filter((event) => event.action !== "PRODUCT_CLICK" || event.durationMs === undefined)
+    .sort((a, b) => a.timestamp - b.timestamp);
   const viewed = new Set();
   timeline.replaceChildren();
   if (!events.length) { timeline.innerHTML = '<li class="empty">No product activity yet.</li>'; return; }
@@ -107,18 +109,18 @@ function renderTimeline() {
     const duration = event.action === "PRODUCT_VIEW"
       ? `<span class="duration">${formatDuration(event.durationMs ?? Date.now() - event.timestamp)}</span>`
       : "";
-    item.innerHTML = `<span class="time">${formatTime(event.timestamp)}</span><span><span class="event-action">${label}</span> <span class="event-name">${escapeHtml(product?.name ?? event.productId ?? "Session")}</span></span><span class="price">${escapeHtml(product?.currentPrice ?? "")}</span>${duration}`;
+    const facts = productContext(product);
+    item.innerHTML = `<span class="time">${formatTime(event.timestamp)}</span><span><span class="event-action">${label}</span> <span class="event-name">${escapeHtml(product?.name ?? event.productId ?? "Session")}</span>${facts ? `<small class="event-context">${escapeHtml(facts)}</small>` : ""}</span><span class="price">${escapeHtml(product?.currentPrice ?? "")}</span>${duration}`;
     timeline.append(item);
   }
 }
 
 function renderDashboard(trace) {
-  const finalProduct = trace.products.find((product) => product.productId === trace.finalProductId);
   const budgetText = trace.budgetAlignment
     ? trace.budgetAlignment.status === "within-budget"
-      ? `${formatMoney(trace.budgetAlignment.difference ?? 0)} under budget`
+      ? `${formatMoney(trace.budgetAlignment.difference ?? 0, trace.budgetAlignment.currency)} under budget`
       : trace.budgetAlignment.status === "over-budget"
-        ? `${formatMoney(Math.abs(trace.budgetAlignment.difference ?? 0))} over budget`
+        ? `${formatMoney(Math.abs(trace.budgetAlignment.difference ?? 0), trace.budgetAlignment.currency)} over budget`
         : "Budget alignment unavailable"
     : "No budget recorded";
   kpis.innerHTML = [
@@ -126,7 +128,7 @@ function renderDashboard(trace) {
     kpiValue(formatDuration(trace.totalDecisionTimeMs), "Decision time"),
     kpiValue(String(trace.comparisonCount), "Comparisons"),
     kpiValue(String(trace.revisitCount), "Revisits"),
-    kpiValue(finalProduct?.currentPrice ?? "None", "Final choice"),
+    kpiValue(trace.finalPriceLabel ?? "—", "Last cart or buy click"),
     kpiValue(budgetText, "Budget alignment"),
   ].join("");
 
@@ -203,7 +205,8 @@ function renderProducts() {
   const byProduct = new Map();
   for (const event of session.events) {
     if (!event.product) continue;
-    const current = byProduct.get(event.product.productId) ?? { ...event.product, durationMs: 0 };
+    const current = { ...byProduct.get(event.product.productId), ...event.product,
+      durationMs: byProduct.get(event.product.productId)?.durationMs ?? 0 };
     current.durationMs +=
       event.durationMs ??
       (event.action === "PRODUCT_VIEW" ? Date.now() - event.timestamp : 0);
@@ -214,7 +217,7 @@ function renderProducts() {
   for (const product of byProduct.values()) {
     const row = document.createElement("div");
     row.className = "product-row";
-    const facts = [product.discount, product.stockAmount]
+    const facts = [productContext(product), product.discount, product.stockAmount]
       .filter(Boolean)
       .map((value) => escapeHtml(value))
       .join(" · ");
@@ -250,11 +253,15 @@ function renderAnalysis(result) {
 
 function setAnalysisMessage(message) { analysis.innerHTML = `<p class="empty">${escapeHtml(message)}</p>`; }
 function actionLabel(action, hasProduct) {
-  if (action === "PRODUCT_CLICK" && hasProduct) return "Compared";
-  if (action === "ADD_TO_CART") return "Selected";
-  return ({ REMOVE_FROM_CART: "Removed", CHECKOUT: "Checkout", PRODUCT_CLICK: "Clicked" })[action] ?? action;
+  if (action === "PRODUCT_CLICK" && hasProduct) return "Product link clicked";
+  return ({ ADD_TO_CART: "Add to cart clicked", REMOVE_FROM_CART: "Remove clicked", CHECKOUT: "Buy or checkout clicked",
+    VARIANT_CHANGE: "Variant changed", PRODUCT_CLICK: "Clicked" })[action] ?? action;
+}
+
+function productContext(product) {
+  return [isTaiwanRetailer(product?.retailer) ? taiwanRetailers[product.retailer] : undefined, product?.selectedVariant].filter(Boolean).join(" · ");
 }
 function formatTime(timestamp) { return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
 function formatDuration(durationMs) { return `${Math.round(durationMs / 1000)}s`; }
-function formatMoney(value) { return `$${Math.abs(value).toFixed(2)}`; }
+function formatMoney(value, currency) { return `${currency === "TWD" ? "NT$" : "$"}${Math.abs(value).toFixed(2)}`; }
 function escapeHtml(value) { return String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[character]); }

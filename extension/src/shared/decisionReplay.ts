@@ -1,11 +1,14 @@
 import type { ProductInfo } from "./productInfo";
 import { buildDecisionTrace, type DecisionTrace } from "./decisionTrace";
+import type { TaiwanRetailer } from "./structuredOffers";
+import { taiwanProductIdentity } from "./taiwanPriceSearch";
 
 export const DECISION_REPLAY_VERSION = 1;
 
 export type DecisionAction =
   | "PRODUCT_VIEW"
   | "PRODUCT_CLICK"
+  | "VARIANT_CHANGE"
   | "ADD_TO_CART"
   | "REMOVE_FROM_CART"
   | "CHECKOUT";
@@ -26,6 +29,8 @@ export interface ProductReplaySnapshot {
   productId: string;
   url: string;
   name: string;
+  retailer?: TaiwanRetailer;
+  selectedVariant?: string;
   currentPrice?: string;
   originalPrice?: string;
   discount?: string;
@@ -62,6 +67,8 @@ export interface ReplayAnalysisPayload {
   products: Array<{
     productId: string;
     name: string;
+    retailer?: TaiwanRetailer;
+    selectedVariant?: string;
     currentPrice?: string;
     originalPrice?: string;
     discount?: string;
@@ -75,6 +82,7 @@ export interface ReplayAnalysisPayload {
     action: Exclude<DecisionAction, "PRODUCT_VIEW" | "PRODUCT_CLICK">;
     productId?: string;
     timestamp: number;
+    selectedVariant?: string;
   }>;
   persuasionRecords: PersuasionRecord[];
   trace: DecisionTrace;
@@ -101,6 +109,8 @@ export function productIdFor(
   url: string,
   productInfo: Pick<ProductInfo, "name">,
 ): string {
+  const taiwan = taiwanProductIdentity(url);
+  if (taiwan) return `${taiwan.retailer}:${taiwan.productId}`;
   const match = url.match(/(?:^|-)g-(\d+)(?:\.html)?(?:$|[?#])/i);
   if (match?.[1]) return `temu:${match[1]}`;
   return `page:${stableHash(`${url}\n${productInfo.name.value}`)}`;
@@ -108,15 +118,18 @@ export function productIdFor(
 
 export function productSnapshotFromInfo(
   url: string,
-  productInfo: ProductInfo,
+  productInfo: ProductInfo & { selectedVariant?: string },
   viewedAt = Date.now(),
   persuasion?: PersuasionRecord[],
 ): ProductReplaySnapshot {
+  const taiwan = taiwanProductIdentity(url);
   const snapshot: ProductReplaySnapshot = {
-    productId: productIdFor(url, productInfo),
-    url,
+    productId: taiwan ? `${taiwan.retailer}:${taiwan.productId}` : productIdFor(url, productInfo),
+    url: taiwan?.productUrl ?? url,
     name: productInfo.name.value,
     viewedAt,
+    ...(taiwan && { retailer: taiwan.retailer }),
+    ...(productInfo.selectedVariant && { selectedVariant: productInfo.selectedVariant }),
   };
   for (const [field, key] of [
     ["currentPrice", "currentPrice"],
@@ -144,6 +157,7 @@ export function buildReplayAnalysisPayload(
       const current = products.get(event.product.productId) ?? {
         productId: event.product.productId,
         name: event.product.name,
+        ...(event.product.retailer && { retailer: event.product.retailer }),
         ...(event.product.currentPrice
           ? { currentPrice: event.product.currentPrice }
           : {}),
@@ -165,6 +179,7 @@ export function buildReplayAnalysisPayload(
         }
       }
       current.totalViewDurationMs += event.durationMs ?? 0;
+      if (event.product.selectedVariant) current.selectedVariant = event.product.selectedVariant;
       products.set(event.product.productId, current);
       for (const record of event.product.persuasion ?? []) {
         persuasion.set(`${event.product.productId}:${record.elemId}`, record);
@@ -182,12 +197,14 @@ export function buildReplayAnalysisPayload(
         (event) =>
           event.action === "ADD_TO_CART" ||
           event.action === "REMOVE_FROM_CART" ||
+          event.action === "VARIANT_CHANGE" ||
           event.action === "CHECKOUT",
       )
-      .map(({ action, productId, timestamp }) => ({
+      .map(({ action, productId, timestamp, product }) => ({
         action: action as Exclude<DecisionAction, "PRODUCT_VIEW" | "PRODUCT_CLICK">,
         ...(productId ? { productId } : {}),
         timestamp,
+        ...(product?.selectedVariant && { selectedVariant: product.selectedVariant }),
       })),
     persuasionRecords: [...persuasion.values()],
     trace,
@@ -215,6 +232,7 @@ function isDecisionEventValue(value: unknown): value is DecisionEvent {
     [
       "PRODUCT_VIEW",
       "PRODUCT_CLICK",
+      "VARIANT_CHANGE",
       "ADD_TO_CART",
       "REMOVE_FROM_CART",
       "CHECKOUT",

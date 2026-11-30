@@ -27,11 +27,16 @@ export async function appendDecisionEvent(
   );
   if (existingIndex >= 0) {
     const events = [...session.events];
-    events[existingIndex] = event;
+    const previous = events[existingIndex];
+    if (previous.durationMs !== undefined && event.durationMs === undefined) return session;
+    events[existingIndex] = previous.durationMs !== undefined && previous.durationMs < event.durationMs
+      ? { ...event, durationMs: previous.durationMs, leftAt: previous.leftAt }
+      : event;
     const next = { ...session, events };
     await storage.set({ [DECISION_REPLAY_KEY]: next });
     return next;
   }
+  if (event.action === "PRODUCT_VIEW" && event.durationMs !== undefined) return session;
   const next = {
     ...session,
     endedAt: undefined,

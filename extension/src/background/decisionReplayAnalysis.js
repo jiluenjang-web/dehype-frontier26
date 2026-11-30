@@ -9,6 +9,7 @@ const ANALYSIS_SYSTEM_PROMPT = [
   "Use only the provided deterministic trace and do not recalculate basic metrics.",
   "Do not invent missing information or infer causality from temporal sequence.",
   "Persuasion records are page environment signals, not proof of exposure or influence.",
+  "Cart and checkout actions are button interactions. Never infer a cart update, order, payment, or purchase from them. Keep retailer currencies distinct.",
   "Use cautious language such as may have, potentially, coincided with, occurred during, temporal association, and possible influence.",
   "Never say caused, definitely influenced, manipulated you, or because of X.",
   "Return only JSON with: summary (string), journeyInsights (array of {productId?: string, title: string, observation: string}), attentionInsights (array of {productId: string, observation: string}), potentialInfluences (array of {productId?: string, persuasionType: string, observation: string}), reflection (array of strings), uncertainty (array of strings).",
