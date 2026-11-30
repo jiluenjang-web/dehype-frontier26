@@ -31,18 +31,24 @@ and license are retained below.
    and opt in on the Promotion check screen before running a case. The provider
    receives only extracted offer phrases and numbered references. It labels
    offer types and quotes variant, minimum spend and customer restrictions.
-   The extension rejects quotes absent from the original line and uses local
-   evidence rules for final statuses.
+   The extension rejects quotes absent from the original line and checks
+   whether the wording supports the proposed field. A clear spending threshold
+   mislabeled as a product variant is shown as minimum spend. An ambiguous
+   quote can be shown with its condition type marked unclear.
    Local samples and checks work without credentials or a network connection.
 
 If a live page fails to expose the offer, choose **Paste promotion text** and
 paste each public offer and its terms as one line. The pasted text is analyzed
 locally by default and identifies supplied wording without verifying its origin.
+Each result includes **What to check next**, such as comparing the subtotal
+for the relevant seller or confirming both prices belong to the same option.
 
 Run `npm run build:reviewer` to generate a self-contained offline
 `dist/reviewer.html` for reviewers. It opens directly in Chrome without an
 extension or API key. Run `npm run evaluate:promotions` for the reproducible
-local baseline on the eight labeled synthetic examples.
+local baseline on the eight labeled synthetic examples. The
+[follow-up retail evaluation](docs/retail-promotion-followup.md) records the
+classification regression and results for five additional public offers.
 
 This tool reports the current page’s wording. It cannot see account-specific
 eligibility, checkout totals, or historical prices. Sample pages are synthetic.

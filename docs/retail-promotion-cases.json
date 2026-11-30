@@ -1,0 +1,47 @@
+[
+  {
+    "id": "target-shipping-threshold",
+    "source": "https://www.target.com/help/articles/promotions-coupons/current-promotions",
+    "kind": "shipping",
+    "expectedStatus": "conditional",
+    "text": "Get free shipping when you spend $35",
+    "terms": { "minimumSpend": "$35" },
+    "otherTerms": "Threshold is calculated after discounts and before tax. The full offer also has destination restrictions."
+  },
+  {
+    "id": "best-buy-black-friday-shipping",
+    "source": "https://www.bestbuy.ca/en-ca/collection/black-friday/413517",
+    "kind": "shipping",
+    "expectedStatus": "conditional",
+    "text": "For online Black Friday orders, enjoy free shipping on orders over $35 that don't require scheduled delivery.",
+    "terms": { "minimumSpend": "$35" },
+    "otherTerms": "Orders requiring scheduled delivery are excluded."
+  },
+  {
+    "id": "target-select-floorcare",
+    "source": "https://corporate.target.com/press/release/2026/11/target-announces-black-friday-deals-and-giveaways-to-help-families-save-big-on-gifts-they-ll-love-to",
+    "kind": "discount",
+    "expectedStatus": "conditional",
+    "text": "Up to 50% off select floorcare including Dyson, Shark and Bissell",
+    "terms": { "variant": "select floorcare" },
+    "otherTerms": "Up to 50% describes a maximum, with no item-level price pair."
+  },
+  {
+    "id": "target-circle-member-discount",
+    "source": "https://www.target.com/help/article/000062273",
+    "kind": "discount",
+    "expectedStatus": "conditional",
+    "text": "15% off your next in-store or online purchase (Limited to one Offer per Target Circle member.",
+    "terms": { "customerEligibility": "Target Circle member" },
+    "otherTerms": "The full offer limits frequency and lists exclusions."
+  },
+  {
+    "id": "best-buy-holiday-shipping",
+    "source": "https://www.bestbuy.ca/en-ca/help/holiday-shopping-at-best-buy/getting-your-gifts-in-time",
+    "kind": "shipping",
+    "expectedStatus": "conditional",
+    "text": "We offer free shipping on orders over $35 (before taxes, fees, and promo codes).*",
+    "terms": { "minimumSpend": "$35" },
+    "otherTerms": "See the retailer's full policy for exclusions."
+  }
+]

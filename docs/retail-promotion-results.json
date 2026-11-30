@@ -1,0 +1,348 @@
+{
+  "model": "Qwen2.5-1.5B-Instruct-Q4_K_M",
+  "total": 5,
+  "local": {
+    "statusMatches": 3,
+    "hits": 0,
+    "wrong": 0,
+    "missing": 5
+  },
+  "ai": {
+    "statusMatches": 4,
+    "hits": 2,
+    "wrong": 2,
+    "missing": 3
+  },
+  "cases": [
+    {
+      "id": "target-shipping-threshold",
+      "source": "https://www.target.com/help/articles/promotions-coupons/current-promotions",
+      "kind": "shipping",
+      "expectedStatus": "conditional",
+      "text": "Get free shipping when you spend $35",
+      "terms": {
+        "minimumSpend": "$35"
+      },
+      "otherTerms": "Threshold is calculated after discounts and before tax. The full offer also has destination restrictions.",
+      "local": {
+        "correctStatus": false,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "status": "insufficient",
+            "evidence": [],
+            "reason": "Item-specific shipping terms or a destination quote are needed."
+          }
+        ]
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 1,
+        "wrong": 0,
+        "missing": 0,
+        "responseAccepted": true,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "shipping",
+              "terms": [
+                {
+                  "field": "minimumSpend",
+                  "quote": "spend $35"
+                }
+              ]
+            }
+          ]
+        },
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "terms": [
+              {
+                "field": "minimumSpend",
+                "quote": "spend $35"
+              }
+            ],
+            "status": "conditional",
+            "evidence": [
+              "spend $35"
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      }
+    },
+    {
+      "id": "best-buy-black-friday-shipping",
+      "source": "https://www.bestbuy.ca/en-ca/collection/black-friday/413517",
+      "kind": "shipping",
+      "expectedStatus": "conditional",
+      "text": "For online Black Friday orders, enjoy free shipping on orders over $35 that don't require scheduled delivery.",
+      "terms": {
+        "minimumSpend": "$35"
+      },
+      "otherTerms": "Orders requiring scheduled delivery are excluded.",
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "status": "conditional",
+            "evidence": [
+              "For online Black Friday orders, enjoy free shipping on orders over $35 that don't require scheduled delivery."
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 1,
+        "missing": 1,
+        "responseAccepted": true,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "shipping",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "free shipping on orders over $35"
+                }
+              ]
+            }
+          ]
+        },
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "terms": [
+              {
+                "field": "variant",
+                "quote": "free shipping on orders over $35"
+              }
+            ],
+            "status": "conditional",
+            "evidence": [
+              "For online Black Friday orders, enjoy free shipping on orders over $35 that don't require scheduled delivery.",
+              "free shipping on orders over $35"
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      }
+    },
+    {
+      "id": "target-select-floorcare",
+      "source": "https://corporate.target.com/press/release/2026/11/target-announces-black-friday-deals-and-giveaways-to-help-families-save-big-on-gifts-they-ll-love-to",
+      "kind": "discount",
+      "expectedStatus": "conditional",
+      "text": "Up to 50% off select floorcare including Dyson, Shark and Bissell",
+      "terms": {
+        "variant": "select floorcare"
+      },
+      "otherTerms": "Up to 50% describes a maximum, with no item-level price pair.",
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "findings": [
+          {
+            "line": 0,
+            "kind": "discount",
+            "status": "conditional",
+            "evidence": [
+              "Up to 50% off select floorcare including Dyson, Shark and Bissell"
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 1,
+        "wrong": 0,
+        "missing": 0,
+        "responseAccepted": true,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "discount",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "select floorcare including Dyson, Shark and Bissell"
+                }
+              ]
+            }
+          ]
+        },
+        "findings": [
+          {
+            "line": 0,
+            "kind": "discount",
+            "terms": [
+              {
+                "field": "variant",
+                "quote": "select floorcare including Dyson, Shark and Bissell"
+              }
+            ],
+            "status": "conditional",
+            "evidence": [
+              "Up to 50% off select floorcare including Dyson, Shark and Bissell",
+              "select floorcare including Dyson, Shark and Bissell"
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      }
+    },
+    {
+      "id": "target-circle-member-discount",
+      "source": "https://www.target.com/help/article/000062273",
+      "kind": "discount",
+      "expectedStatus": "conditional",
+      "text": "15% off your next in-store or online purchase (Limited to one Offer per Target Circle member.",
+      "terms": {
+        "customerEligibility": "Target Circle member"
+      },
+      "otherTerms": "The full offer limits frequency and lists exclusions.",
+      "local": {
+        "correctStatus": false,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "findings": [
+          {
+            "line": 0,
+            "kind": "discount",
+            "status": "insufficient",
+            "evidence": [],
+            "reason": "A comparable reference price and current price for the selected variant are needed."
+          }
+        ]
+      },
+      "ai": {
+        "correctStatus": false,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "responseAccepted": false,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "discount",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "in-store or online purchase"
+                },
+                {
+                  "field": "minimumSpend",
+                  "quote": ""
+                }
+              ]
+            }
+          ]
+        },
+        "findings": [
+          {
+            "line": 0,
+            "kind": "discount",
+            "status": "insufficient",
+            "evidence": [],
+            "reason": "A comparable reference price and current price for the selected variant are needed."
+          }
+        ]
+      }
+    },
+    {
+      "id": "best-buy-holiday-shipping",
+      "source": "https://www.bestbuy.ca/en-ca/help/holiday-shopping-at-best-buy/getting-your-gifts-in-time",
+      "kind": "shipping",
+      "expectedStatus": "conditional",
+      "text": "We offer free shipping on orders over $35 (before taxes, fees, and promo codes).*",
+      "terms": {
+        "minimumSpend": "$35"
+      },
+      "otherTerms": "See the retailer's full policy for exclusions.",
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "status": "conditional",
+            "evidence": [
+              "We offer free shipping on orders over $35 (before taxes, fees, and promo codes).*"
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 1,
+        "missing": 1,
+        "responseAccepted": true,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "shipping",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "free shipping on orders over $35"
+                }
+              ]
+            }
+          ]
+        },
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "terms": [
+              {
+                "field": "variant",
+                "quote": "free shipping on orders over $35"
+              }
+            ],
+            "status": "conditional",
+            "evidence": [
+              "We offer free shipping on orders over $35 (before taxes, fees, and promo codes).*",
+              "free shipping on orders over $35"
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      }
+    }
+  ]
+}

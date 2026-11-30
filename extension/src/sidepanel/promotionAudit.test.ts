@@ -139,6 +139,37 @@ describe("promotion check", () => {
     expect(parsePromotionCandidates(proposal(text), lines)).toBeNull();
   });
 
+  test("corrects a shipping threshold mislabeled as a variant and survives worker validation", () => {
+    const { lines } = readPastedPromotion("Offer: free shipping on orders over $35 with Standard Delivery.");
+    const quote = "free shipping on orders over $35";
+    const candidates = parsePromotionCandidates({ version: 1, claims: [
+      { line: 0, kind: "shipping", terms: [{ field: "variant", quote }] },
+    ] }, lines);
+    expect(candidates?.[0]?.terms).toEqual([{ field: "minimumSpend", quote }]);
+    expect(parsePromotionCandidates({ version: 1, claims: candidates }, lines)).toEqual(candidates);
+  });
+
+  test("retains a delivery condition with unclear type and does not upgrade the verdict", () => {
+    const { lines } = readPastedPromotion("Free shipping with standard delivery.");
+    const quote = "standard delivery";
+    const claims = parsePromotionCandidates({ version: 1, claims: [
+      { line: 0, kind: "shipping", terms: [{ field: "variant", quote }] },
+    ] }, lines);
+    expect(claims?.[0]?.terms).toEqual([{ field: "unclassified", quote }]);
+    expect(auditPromotions(lines, claims ?? [])[0]).toMatchObject({ status: "insufficient", evidence: [quote] });
+    expect(parsePromotionCandidates({ version: 1, claims }, lines)).toEqual(claims);
+  });
+
+  test("keeps a quantity restriction out of the spend and variant fields", () => {
+    const { lines } = readPastedPromotion("Discount when you buy 3 or more pairs of socks.");
+    const quote = "3 or more pairs";
+    const response = (field: string) => ({ version: 1, claims: [
+      { line: 0, kind: "discount", terms: [{ field, quote }] },
+    ] });
+    expect(parsePromotionCandidates(response("minimumSpend"), lines)).toBeNull();
+    expect(parsePromotionCandidates(response("variant"), lines)?.[0]?.terms).toEqual([{ field: "unclassified", quote }]);
+  });
+
   test("calculates displayed discount only from prices attributed to the selected variant", () => {
     const page = samplePromotionPage("verifiedDiscount");
     expect(auditPromotions(page.lines, [], page.prices)[0]).toMatchObject({
@@ -202,6 +233,24 @@ describe("promotion check", () => {
     await vi.waitFor(() => expect(document.querySelector("#audit-results")?.textContent).toContain("Conditions apply"));
     expect(sendMessage).toHaveBeenCalledWith(7, { type: AUDIT_REQUEST });
     expect(sendRemote).not.toHaveBeenCalled();
+  });
+
+  test("renders evidence-specific next steps and shows uncertain quotes without a guessed label", async () => {
+    mountPanel();
+    const snapshot = readPastedPromotion("Free shipping on orders over CA$35 from this seller.\n36% OFF");
+    const sendMessage = vi.fn().mockResolvedValue({ type: AUDIT_REQUEST, snapshot });
+    const sendRemote = vi.fn().mockResolvedValue({ version: 1, claims: [
+      { line: 0, kind: "shipping", terms: [{ field: "unclassified", quote: "from this seller" }] },
+    ] });
+    vi.stubGlobal("chrome", { tabs: { query: vi.fn().mockResolvedValue([{ id: 7 }]), sendMessage }, runtime: { sendMessage: sendRemote } });
+    bindPromotionAudit();
+    document.querySelector<HTMLInputElement>("#audit-ai")!.checked = true;
+    document.querySelector<HTMLButtonElement>("#audit-run")?.click();
+    await vi.waitFor(() => expect(document.querySelectorAll(".audit-next")).toHaveLength(2));
+    expect(document.querySelector(".audit-terms dt")?.textContent).toBe("Condition type unclear");
+    const checks = [...document.querySelectorAll(".audit-next p")].map((node) => node.textContent);
+    expect(checks[0]).toContain("this seller’s items");
+    expect(checks[1]).toContain("same selected option");
   });
 
   test("falls back to local evidence when the provider fails and keeps detail text on-device", async () => {

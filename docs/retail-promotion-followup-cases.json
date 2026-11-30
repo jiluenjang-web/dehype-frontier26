@@ -1,0 +1,45 @@
+[
+  {
+    "id": "lego-standard-shipping",
+    "source": "https://www.lego.com/en-ca/page/lego-offers",
+    "kind": "shipping",
+    "expectedStatus": "conditional",
+    "text": "Once your order reaches above $35, free standard shipping will automatically be applied to your order.",
+    "terms": { "minimumSpend": "$35" }
+  },
+  {
+    "id": "ikea-discounted-delivery",
+    "source": "https://www.ikea.com/ca/en/customer-service/terms-conditions/terms-and-conditions-pub2d0c5500/",
+    "kind": "shipping",
+    "expectedStatus": "conditional",
+    "text": "Free delivery up to $99. Delivery requires a $29 minimum order value before taxes, service charges, fees and other services, after discounts/promotions.",
+    "terms": { "minimumSpend": "$29" },
+    "otherTerms": "The advertised saving cap is not the order minimum."
+  },
+  {
+    "id": "sephora-insider-shipping",
+    "source": "https://www.sephora.com/beauty/beauty-offers",
+    "kind": "shipping",
+    "expectedStatus": "conditional",
+    "text": "We offer FREE Standard 1-3 Day Shipping on all US and Canada merchandise orders for Beauty Insider members, no minimum purchase required.",
+    "terms": { "customerEligibility": "Beauty Insider members" },
+    "otherTerms": "No minimum purchase is required. The number range describes delivery days."
+  },
+  {
+    "id": "rei-socks-quantity",
+    "source": "https://www.rei.com/promotions/coupons",
+    "kind": "discount",
+    "expectedStatus": "conditional",
+    "text": "Save 25% when you buy 3 or more pairs of full-price socks.",
+    "terms": { "variant": "full-price socks" },
+    "otherTerms": "A minimum quantity is distinct from a spending threshold."
+  },
+  {
+    "id": "rei-member-coupon",
+    "source": "https://www.rei.com/promotions/coupons",
+    "kind": "coupon",
+    "expectedStatus": "conditional",
+    "text": "Online only. Members only. Use coupon code CYBER26 at checkout.",
+    "terms": { "customerEligibility": "Members only" }
+  }
+]

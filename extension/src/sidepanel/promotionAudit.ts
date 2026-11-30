@@ -12,7 +12,12 @@ const samplePages: Record<string, string> = {
   nuancedCoupon: '<h1>Desk lamp</h1><p data-testid="selected-variant">Brass finish</p><p data-testid="coupon-banner">Redeem the coupon with the Brass finish, on baskets totaling $80 or more, for accounts placing their inaugural order.</p>',
 };
 
-const termLabels = { variant: "Eligible variant", minimumSpend: "Minimum spend", customerEligibility: "Customer eligibility" };
+const termLabels = {
+  variant: "Eligible variant",
+  minimumSpend: "Minimum spend",
+  customerEligibility: "Customer eligibility",
+  unclassified: "Condition type unclear",
+};
 
 const statusLabels: Record<AuditStatus, string> = {
   supported: "Supported by page",
@@ -139,5 +144,35 @@ function renderResult(snapshot: AuditSnapshot, finding: AuditResult, pasted: boo
     }
     card.append(caption, evidence);
   }
+  const next = document.createElement("div");
+  next.className = "audit-next";
+  const nextLabel = document.createElement("h3");
+  nextLabel.textContent = "What to check next";
+  const nextStep = document.createElement("p");
+  nextStep.textContent = nextCheck(finding);
+  next.append(nextLabel, nextStep);
+  card.append(next);
   return card;
+}
+
+function nextCheck(finding: AuditResult): string {
+  if (finding.kind === "shipping") {
+    const sameSeller = /\b(?:from|by) (?:this|the same) seller\b|同一[個个]?賣家|同一[個个]?卖家/i;
+    if (finding.evidence.some((quote) => sameSeller.test(quote))) {
+      return "Use only this seller’s items when checking any order minimum, then confirm the shipping fee for your destination.";
+    }
+    if (finding.terms?.some(({ field }) => field === "minimumSpend")) {
+      return "Compare your eligible order subtotal with the quoted minimum and check the shipping fee for your destination.";
+    }
+    return "Check the shipping fee for your destination and read the offer for any subtotal, delivery method, or seller limits.";
+  }
+  if (finding.kind === "coupon") {
+    return "Open the full coupon terms and check whether your selected option, account, and eligible subtotal qualify.";
+  }
+  if (finding.status === "conditional") {
+    return "Check that the discount applies to your selected option and account, then compare the final price.";
+  }
+  return finding.status === "supported"
+    ? "Check the final price for your selected option. Look up price history if you want to compare past prices."
+    : "Check that the reference and current prices are for the same selected option and use the same currency.";
 }

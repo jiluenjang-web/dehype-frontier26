@@ -1,0 +1,341 @@
+{
+  "model": "Qwen2.5-1.5B-Instruct-Q4_K_M",
+  "total": 5,
+  "local": {
+    "statusMatches": 3,
+    "hits": 0,
+    "wrong": 0,
+    "missing": 5
+  },
+  "ai": {
+    "statusMatches": 5,
+    "hits": 2,
+    "wrong": 0,
+    "missing": 3
+  },
+  "cases": [
+    {
+      "id": "lego-standard-shipping",
+      "source": "https://www.lego.com/en-ca/page/lego-offers",
+      "kind": "shipping",
+      "expectedStatus": "conditional",
+      "text": "Once your order reaches above $35, free standard shipping will automatically be applied to your order.",
+      "terms": {
+        "minimumSpend": "$35"
+      },
+      "local": {
+        "correctStatus": false,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "status": "insufficient",
+            "evidence": [],
+            "reason": "Item-specific shipping terms or a destination quote are needed."
+          }
+        ]
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 1,
+        "wrong": 0,
+        "missing": 0,
+        "responseAccepted": true,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "shipping",
+              "terms": [
+                {
+                  "field": "minimumSpend",
+                  "quote": "above $35"
+                }
+              ]
+            }
+          ]
+        },
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "terms": [
+              {
+                "field": "minimumSpend",
+                "quote": "above $35"
+              }
+            ],
+            "status": "conditional",
+            "evidence": [
+              "above $35"
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      }
+    },
+    {
+      "id": "ikea-discounted-delivery",
+      "source": "https://www.ikea.com/ca/en/customer-service/terms-conditions/terms-and-conditions-pub2d0c5500/",
+      "kind": "shipping",
+      "expectedStatus": "conditional",
+      "text": "Free delivery up to $99. Delivery requires a $29 minimum order value before taxes, service charges, fees and other services, after discounts/promotions.",
+      "terms": {
+        "minimumSpend": "$29"
+      },
+      "otherTerms": "The advertised saving cap is not the order minimum.",
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "status": "conditional",
+            "evidence": [
+              "Free delivery up to $99. Delivery requires a $29 minimum order value before taxes, service charges, fees and other services, after discounts/promotions."
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "responseAccepted": false,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "shipping",
+              "terms": [
+                {
+                  "field": "minimumSpend",
+                  "quote": "up to $99"
+                },
+                {
+                  "field": "customerEligibility",
+                  "quote": "Delivery requires a $29 minimum order value before taxes, service charges, fees and other services, after discounts/promotions."
+                }
+              ]
+            }
+          ]
+        },
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "status": "conditional",
+            "evidence": [
+              "Free delivery up to $99. Delivery requires a $29 minimum order value before taxes, service charges, fees and other services, after discounts/promotions."
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      }
+    },
+    {
+      "id": "sephora-insider-shipping",
+      "source": "https://www.sephora.com/beauty/beauty-offers",
+      "kind": "shipping",
+      "expectedStatus": "conditional",
+      "text": "We offer FREE Standard 1-3 Day Shipping on all US and Canada merchandise orders for Beauty Insider members, no minimum purchase required.",
+      "terms": {
+        "customerEligibility": "Beauty Insider members"
+      },
+      "otherTerms": "No minimum purchase is required. The number range describes delivery days.",
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "status": "conditional",
+            "evidence": [
+              "We offer FREE Standard 1-3 Day Shipping on all US and Canada merchandise orders for Beauty Insider members, no minimum purchase required."
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "responseAccepted": false,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "shipping",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "FREE Standard 1-3 Day Shipping"
+                },
+                {
+                  "field": "minimumSpend",
+                  "quote": "no minimum purchase required"
+                }
+              ]
+            }
+          ]
+        },
+        "findings": [
+          {
+            "line": 0,
+            "kind": "shipping",
+            "status": "conditional",
+            "evidence": [
+              "We offer FREE Standard 1-3 Day Shipping on all US and Canada merchandise orders for Beauty Insider members, no minimum purchase required."
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      }
+    },
+    {
+      "id": "rei-socks-quantity",
+      "source": "https://www.rei.com/promotions/coupons",
+      "kind": "discount",
+      "expectedStatus": "conditional",
+      "text": "Save 25% when you buy 3 or more pairs of full-price socks.",
+      "terms": {
+        "variant": "full-price socks"
+      },
+      "otherTerms": "A minimum quantity is distinct from a spending threshold.",
+      "local": {
+        "correctStatus": false,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "findings": [
+          {
+            "line": 0,
+            "kind": "discount",
+            "status": "insufficient",
+            "evidence": [],
+            "reason": "A comparable reference price and current price for the selected variant are needed."
+          }
+        ]
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 1,
+        "wrong": 0,
+        "missing": 0,
+        "responseAccepted": true,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "discount",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "full-price socks"
+                }
+              ]
+            }
+          ]
+        },
+        "findings": [
+          {
+            "line": 0,
+            "kind": "discount",
+            "terms": [
+              {
+                "field": "variant",
+                "quote": "full-price socks"
+              }
+            ],
+            "status": "conditional",
+            "evidence": [
+              "full-price socks"
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      }
+    },
+    {
+      "id": "rei-member-coupon",
+      "source": "https://www.rei.com/promotions/coupons",
+      "kind": "coupon",
+      "expectedStatus": "conditional",
+      "text": "Online only. Members only. Use coupon code CYBER26 at checkout.",
+      "terms": {
+        "customerEligibility": "Members only"
+      },
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "findings": [
+          {
+            "line": 0,
+            "kind": "coupon",
+            "status": "conditional",
+            "evidence": [
+              "Online only. Members only. Use coupon code CYBER26 at checkout."
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1,
+        "responseAccepted": false,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "coupon",
+              "terms": [
+                {
+                  "field": "customerEligibility",
+                  "quote": "Members only"
+                },
+                {
+                  "field": "minimumSpend",
+                  "quote": "Use coupon code CYBER26 at checkout."
+                }
+              ]
+            }
+          ]
+        },
+        "findings": [
+          {
+            "line": 0,
+            "kind": "coupon",
+            "status": "conditional",
+            "evidence": [
+              "Online only. Members only. Use coupon code CYBER26 at checkout."
+            ],
+            "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+          }
+        ]
+      }
+    }
+  ]
+}

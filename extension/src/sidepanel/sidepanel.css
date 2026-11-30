@@ -121,6 +121,14 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible { o
   font-size: 0.95rem;
 }
 
+.audit-next {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.65rem 0.75rem;
+  border-left: 2px solid var(--green);
+  background: var(--paper);
+}
+
 .audit-verdict {
   font-weight: 700;
 }
