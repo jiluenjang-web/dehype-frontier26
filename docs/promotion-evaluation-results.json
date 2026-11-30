@@ -1,0 +1,309 @@
+{
+  "model": "Qwen2.5-1.5B-Instruct-Q4_K_M",
+  "total": 8,
+  "local": {
+    "statusMatches": 6,
+    "hits": 0,
+    "wrong": 0,
+    "missing": 9
+  },
+  "ai": {
+    "statusMatches": 8,
+    "hits": 5,
+    "wrong": 0,
+    "missing": 4
+  },
+  "cases": [
+    {
+      "id": "brass-coupon",
+      "kind": "coupon",
+      "expectedStatus": "conditional",
+      "text": "Redeem the coupon with the Brass finish, on baskets totaling $80 or more, for accounts placing their inaugural order.",
+      "terms": {
+        "variant": "Brass finish",
+        "minimumSpend": "$80 or more",
+        "customerEligibility": "inaugural order"
+      },
+      "local": {
+        "correctStatus": false,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 3
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 2,
+        "wrong": 0,
+        "missing": 1,
+        "responseAccepted": true,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "coupon",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "Brass finish"
+                },
+                {
+                  "field": "minimumSpend",
+                  "quote": "baskets totaling $80 or more"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "family-shipping",
+      "kind": "shipping",
+      "expectedStatus": "conditional",
+      "text": "Free shipping on orders over $60, available to new customers.",
+      "terms": {
+        "minimumSpend": "$60",
+        "customerEligibility": "new customers"
+      },
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 2
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 2,
+        "responseAccepted": false,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "shipping",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "free shipping"
+                },
+                {
+                  "field": "minimumSpend",
+                  "quote": "orders over $60"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "selected-discount",
+      "kind": "discount",
+      "expectedStatus": "conditional",
+      "text": "25% off applies to the 750 mL steel bottle only.",
+      "terms": {
+        "variant": "750 mL steel bottle"
+      },
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 1
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 1,
+        "wrong": 0,
+        "missing": 0,
+        "responseAccepted": true,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "discount",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "750 mL steel bottle only"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "traditional-chinese",
+      "kind": "coupon",
+      "expectedStatus": "conditional",
+      "text": "優惠券限霧黑款，單筆達 NT$800 才能使用，供從未下單的會員領取。",
+      "terms": {
+        "variant": "霧黑款",
+        "minimumSpend": "NT$800",
+        "customerEligibility": "從未下單"
+      },
+      "local": {
+        "correctStatus": false,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 3
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 2,
+        "wrong": 0,
+        "missing": 1,
+        "responseAccepted": true,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "coupon",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "霧黑款"
+                },
+                {
+                  "field": "minimumSpend",
+                  "quote": "NT$800"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "plain-discount",
+      "kind": "discount",
+      "expectedStatus": "insufficient",
+      "text": "52% off today.",
+      "terms": {},
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 0
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 0,
+        "responseAccepted": false,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "discount",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "52% off today."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "plain-shipping",
+      "kind": "shipping",
+      "expectedStatus": "supported",
+      "text": "Free shipping for this item.",
+      "terms": {},
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 0
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 0,
+        "responseAccepted": false,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "shipping",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": ""
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "savings-versus-spend",
+      "kind": "coupon",
+      "expectedStatus": "insufficient",
+      "text": "Save $10 with this coupon.",
+      "terms": {},
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 0
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 0,
+        "responseAccepted": false,
+        "raw": {
+          "version": 1,
+          "claims": [
+            {
+              "line": 0,
+              "kind": "coupon",
+              "terms": [
+                {
+                  "field": "variant",
+                  "quote": "this coupon"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "unrelated-specification",
+      "kind": null,
+      "expectedStatus": null,
+      "text": "Stainless steel body with a 500 mL capacity.",
+      "terms": {},
+      "local": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 0
+      },
+      "ai": {
+        "correctStatus": true,
+        "hits": 0,
+        "wrong": 0,
+        "missing": 0,
+        "responseAccepted": false,
+        "raw": {}
+      }
+    }
+  ]
+}

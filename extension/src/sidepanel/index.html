@@ -37,18 +37,23 @@
         <header class="page-header">
           <button class="back-button" type="button" data-view-target="home">← Back</button>
           <h1>Check a <em>promotion</em></h1>
-          <p class="intro">Compare offer wording with the details on the current Temu product page.</p>
+          <p class="intro">Check the current Temu product page, paste an offer, or run a sample.</p>
         </header>
         <div class="content-panel audit-controls">
-          <label for="audit-source">Page to check</label>
+          <label for="audit-source">Source to check</label>
           <select id="audit-source">
             <option value="live">Current Temu product page</option>
+            <option value="paste">Paste promotion text</option>
             <option value="shipping">Sample · Item-specific free shipping</option>
             <option value="coupon">Sample · Coupon with limits</option>
             <option value="discount">Sample · Discount with missing terms</option>
             <option value="verifiedDiscount">Sample · Discount supported by displayed prices</option>
             <option value="nuancedCoupon">Sample · Coupon eligibility wording</option>
           </select>
+          <div id="audit-paste" hidden>
+            <label class="text-field"><span>Offer wording</span><textarea id="audit-paste-text" rows="5" maxlength="4100" aria-describedby="audit-paste-note"></textarea></label>
+            <p id="audit-paste-note">Keep each offer and its terms on one line. Leave out account, address, and checkout information.</p>
+          </div>
           <label class="consent-row"><input id="audit-ai" type="checkbox"><span>Send only promotion phrases to my configured AI provider to identify offer types and quote eligibility terms.</span></label>
           <button id="audit-run" class="primary-button full-button" type="button">Check promotion</button>
         </div>

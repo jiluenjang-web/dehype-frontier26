@@ -19,7 +19,32 @@ their provider.
 **Prior work** The existing MIT-licensed Dehype extension, at commit
 `10cec2f`, already contained Neutralize, User Need, price comparison, and
 Decision Replay. This entry adds the Promotion check workflow, evidence cards,
-provider classification, and reproducible sample pages.
+provider classification, pasted-text mode, and reproducible sample pages.
+
+## Reviewer access
+
+Start with the standalone `reviewer.html` from the reviewer kit. Double-click
+it to try local checks with the included examples or your own pasted offer.
+For the full extension, unzip the Chrome package and load its root as an
+unpacked extension. AI is optional and requires a supported provider credential
+and explicit consent in the extension. The offline reviewer page uses local
+rules and makes no external requests.
+
+The live adapter was tested end to end against a synthetic Temu product page.
+Five public product URLs returned incomplete product content or a login
+redirect in the isolated browser. Live-page coverage remains unverified.
+Paste mode runs the same checks when the offer wording is available.
+See the [reviewer guide](reviewer-guide.md) for installation and sharing steps.
+
+## Evaluation
+
+On eight synthetic offers, the local mode produced six correct statuses. The
+AI-assisted mode produced eight correct statuses after validation and
+fallback, and recovered five of nine labeled conditions. It still missed four
+conditions. The prototype's prompt and validator were exercised with a real
+local Qwen model. These are development cases, with no claim of live-site
+accuracy or cloud-provider performance.
+See the [method, limits, and results](promotion-evaluation.md).
 
 ## Demo script and captures
 

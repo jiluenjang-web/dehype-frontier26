@@ -12,7 +12,9 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build && vite build --config vite.content.config.ts && npm run validate:build",
-    "validate:build": "node scripts/validate-build.mjs"
+    "validate:build": "node scripts/validate-build.mjs",
+    "build:reviewer": "node scripts/build-reviewer.mjs",
+    "evaluate:promotions": "node scripts/evaluate-promotions.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

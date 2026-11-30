@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { TemuProductAdapter } from "../adapters/temuProductAdapter.js";
 import {
-  AUDIT_AI_REQUEST, AUDIT_REQUEST, auditPromotions, parsePromotionCandidates,
+  AUDIT_AI_REQUEST, AUDIT_REQUEST, auditPromotions, parsePromotionCandidates, readPastedPromotion,
 } from "../shared/promotionAudit.js";
 import { bindPromotionAudit, samplePromotionPage } from "./promotionAudit.js";
 
@@ -60,6 +60,27 @@ describe("promotion check", () => {
     expect(parsePromotionCandidates(response, lines)).toBeNull();
   });
 
+  test("rejects a savings amount or a clipped threshold as minimum spend", () => {
+    const proposal = (quote: string) => ({ version: 1, claims: [
+      { line: 0, kind: "coupon", terms: [{ field: "minimumSpend", quote }] },
+    ] });
+    expect(parsePromotionCandidates(proposal("$10"), readPastedPromotion("Save $10 with this coupon.").lines)).toBeNull();
+    expect(parsePromotionCandidates(proposal("$10"), readPastedPromotion("Save $10 on orders over $80.").lines)).toBeNull();
+    const { lines } = readPastedPromotion("Coupon for orders over $60.");
+    expect(parsePromotionCandidates(proposal("orders over $6"), lines)).toBeNull();
+    expect(parsePromotionCandidates(proposal("orders over $60"), lines)).not.toBeNull();
+  });
+
+  test("rejects the headline or a generic coupon phrase as a variant", () => {
+    const proposal = (quote: string) => ({ version: 1, claims: [
+      { line: 0, kind: "coupon", terms: [{ field: "variant", quote }] },
+    ] });
+    const text = "Save $10 with this coupon.";
+    const { lines } = readPastedPromotion(text);
+    expect(parsePromotionCandidates(proposal("this coupon"), lines)).toBeNull();
+    expect(parsePromotionCandidates(proposal(text), lines)).toBeNull();
+  });
+
   test("calculates displayed discount only from prices attributed to the selected variant", () => {
     const page = samplePromotionPage("verifiedDiscount");
     expect(auditPromotions(page.lines, [], page.prices)[0]).toMatchObject({
@@ -85,6 +106,32 @@ describe("promotion check", () => {
       { role: "detail", text: "Coupon valid on selected variants only." },
     ]);
     expect(results.map(({ status }) => status)).toEqual(["insufficient", "insufficient"]);
+  });
+
+  test("validates and redacts pasted input without silently dropping part of an offer", () => {
+    expect(readPastedPromotion("Coupon details at https://example.test/promo\nEmail coupon@example.test").lines).toEqual([
+      { role: "claim", text: "Coupon details at [link removed]" },
+      { role: "claim", text: "Email [email removed]" },
+    ]);
+    expect(() => readPastedPromotion("   ")).toThrow("Paste at least one offer");
+    expect(() => readPastedPromotion("x".repeat(221))).toThrow("220 characters");
+  });
+
+  test("supports pasted offers without extension or provider access and clears stale results", async () => {
+    mountPanel();
+    vi.stubGlobal("chrome", undefined);
+    bindPromotionAudit();
+    const source = document.querySelector<HTMLSelectElement>("#audit-source")!;
+    const textarea = document.querySelector<HTMLTextAreaElement>("#audit-paste-text")!;
+    source.value = "paste";
+    source.dispatchEvent(new Event("change"));
+    expect(document.querySelector<HTMLElement>("#audit-paste")?.hidden).toBe(false);
+    textarea.value = "Free shipping for this item.";
+    document.querySelector<HTMLButtonElement>("#audit-run")?.click();
+    await vi.waitFor(() => expect(document.querySelector("#audit-results")?.textContent).toContain("Stated in supplied text"));
+    expect(document.querySelector("#audit-results")?.textContent).toContain("checkout terms were not checked");
+    textarea.dispatchEvent(new Event("input"));
+    expect(document.querySelector("#audit-results")?.textContent).toBe("");
   });
 
   test("runs the active-page UI without sending offers remotely by default", async () => {
@@ -122,6 +169,7 @@ describe("promotion check", () => {
 
 function mountPanel(): void {
   document.body.innerHTML = '<select id="audit-source"><option value="live">Live</option>' +
-    '<option value="shipping">Shipping</option></select><input type="checkbox" id="audit-ai">' +
+    '<option value="shipping">Shipping</option><option value="paste">Paste</option></select><input type="checkbox" id="audit-ai">' +
+    '<div id="audit-paste" hidden><textarea id="audit-paste-text"></textarea></div>' +
     '<button id="audit-run">Run</button><div id="audit-status"></div><div id="audit-results"></div>';
 }

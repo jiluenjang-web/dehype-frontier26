@@ -35,6 +35,15 @@ and license are retained below.
    evidence rules for final statuses.
    Local samples and checks work without credentials or a network connection.
 
+If a live page fails to expose the offer, choose **Paste promotion text** and
+paste each public offer and its terms as one line. The pasted text is analyzed
+locally by default and identifies supplied wording without verifying its origin.
+
+Run `npm run build:reviewer` to generate a self-contained offline
+`dist/reviewer.html` for reviewers. It opens directly in Chrome without an
+extension or API key. Run `npm run evaluate:promotions` for the reproducible
+local baseline on the eight labeled synthetic examples.
+
 This tool reports the current page’s wording. It cannot see account-specific
 eligibility, checkout totals, or historical prices. Sample pages are synthetic.
 See the [Devpost checklist](docs/slay-hacks-submission.md) for the demo script.

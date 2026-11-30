@@ -1,7 +1,7 @@
 import { TemuProductAdapter } from "../adapters/temuProductAdapter.js";
 import {
   AUDIT_AI_REQUEST, AUDIT_REQUEST, auditPromotions, isAuditSnapshot,
-  parsePromotionCandidates, type AuditResult, type AuditSnapshot, type AuditStatus,
+  parsePromotionCandidates, readPastedPromotion, type AuditResult, type AuditSnapshot, type AuditStatus,
 } from "../shared/promotionAudit.js";
 
 const samplePages: Record<string, string> = {
@@ -35,17 +35,31 @@ export function bindPromotionAudit(): void {
   const ai = document.querySelector<HTMLInputElement>("#audit-ai");
   const status = document.querySelector("#audit-status");
   const results = document.querySelector("#audit-results");
+  const pasted = document.querySelector<HTMLTextAreaElement>("#audit-paste-text");
+  const pasteControls = document.querySelector<HTMLElement>("#audit-paste");
   if (!button || !source || !ai || !status || !results) return;
 
+  const clearResults = () => {
+    status.textContent = "";
+    results.replaceChildren();
+  };
+  source.addEventListener("change", () => {
+    if (pasteControls) pasteControls.hidden = source.value !== "paste";
+    clearResults();
+  });
+  pasted?.addEventListener("input", clearResults);
   button.addEventListener("click", async () => {
     button.disabled = source.disabled = ai.disabled = true;
+    if (pasted) pasted.disabled = true;
     results.replaceChildren();
     status.textContent = "Reading promotion wording…";
     const useAi = ai.checked;
     ai.checked = false;
     try {
-      const sample = source.value !== "live";
-      const snapshot = sample ? samplePromotionPage(source.value) : await readActivePromotionPage();
+      const mode = source.value;
+      const sample = mode !== "live" && mode !== "paste";
+      const snapshot = mode === "live" ? await readActivePromotionPage()
+        : mode === "paste" ? readPastedPromotion(pasted?.value ?? "") : samplePromotionPage(mode);
       const hasClaims = snapshot.lines.some((row) => row.role === "claim");
       const classifications = useAi && hasClaims ? await classify(snapshot) : null;
       const findings = auditPromotions(snapshot.lines, classifications ?? [], snapshot.prices);
@@ -53,11 +67,12 @@ export function bindPromotionAudit(): void {
       const method = classifications ? "AI-assisted offer analysis" : useAi && hasClaims
         ? "AI unavailable. Checked with local rules" : "Checked with local rules";
       status.textContent = `${context}. ${method}. ${findings.length ? "" : "No supported offer wording was found on this page."}`.trim();
-      for (const finding of findings) results.append(renderResult(snapshot, finding));
+      for (const finding of findings) results.append(renderResult(snapshot, finding, mode === "paste"));
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : "Try checking the product page again.";
     } finally {
       button.disabled = source.disabled = ai.disabled = false;
+      if (pasted) pasted.disabled = false;
     }
   });
 }
@@ -88,17 +103,18 @@ async function readActivePromotionPage(): Promise<AuditSnapshot> {
   throw new Error("The page did not return a promotion snapshot.");
 }
 
-function renderResult(snapshot: AuditSnapshot, finding: AuditResult): HTMLElement {
+function renderResult(snapshot: AuditSnapshot, finding: AuditResult, pasted: boolean): HTMLElement {
   const card = document.createElement("article");
   card.className = "content-panel audit-card";
   const label = document.createElement("p");
   label.className = "audit-verdict";
   label.dataset.status = finding.status;
-  label.textContent = statusLabels[finding.status];
+  label.textContent = pasted && finding.status === "supported" ? "Stated in supplied text" : statusLabels[finding.status];
   const heading = document.createElement("h2");
   heading.textContent = snapshot.lines[finding.line]?.text ?? "";
   const reason = document.createElement("p");
-  reason.textContent = finding.reason;
+  reason.textContent = pasted && finding.status === "supported"
+    ? "The supplied text states this offer. Product and checkout terms were not checked." : finding.reason;
   card.append(label, heading, reason);
   if (finding.terms?.length) {
     const terms = document.createElement("dl");
@@ -114,7 +130,7 @@ function renderResult(snapshot: AuditSnapshot, finding: AuditResult): HTMLElemen
   }
   if (finding.evidence.length) {
     const caption = document.createElement("h3");
-    caption.textContent = "Page evidence";
+    caption.textContent = pasted ? "Supplied wording" : "Page evidence";
     const evidence = document.createElement("ul");
     for (const quote of finding.evidence) {
       const item = document.createElement("li");
