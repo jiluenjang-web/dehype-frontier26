@@ -124,8 +124,10 @@ from its visible item specifics. Restore removes that summary and restores
 rewritten description text.
 
 The public exchange-rate endpoint runs `backend/exchange-rate.mjs` as a Worker.
-It serves only the USD/TWD closing rate, the market date, and the time the
-backend fetched the [CBC open-data dataset](https://data.gov.tw/dataset/7232).
+It serves the USD/TWD rate, source, market date, and the time the backend fetched
+the data. It uses the [CBC open-data dataset](https://data.gov.tw/dataset/7232)
+or official closing-rate table, with [Frankfurter](https://frankfurter.dev/)
+as a labeled reference-rate fallback.
 The Worker caches a successful fetch for 15 minutes. The extension fetches the
 endpoint on each use and keeps shopping data on-device.
 The additional content-script paths are product and search routes on the US

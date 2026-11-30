@@ -1,5 +1,6 @@
 const CBC_URL = "https://cpx.cbc.gov.tw/api/OpenData/FTDOpenData_Day";
 const CBC_TABLE_URL = "https://www.cbc.gov.tw/tw/lp-645-1.html";
+const FRANKFURTER_URL = "https://api.frankfurter.dev/v2/rate/USD/TWD";
 const CACHE_DURATION_MS = 15 * 60 * 1000;
 const PUBLIC_HEADERS = { "Access-Control-Allow-Origin": "*" };
 let cachedQuote;
@@ -7,9 +8,7 @@ let pendingQuote;
 
 export function latestCbcRate(rows, now = new Date()) {
   if (!Array.isArray(rows)) throw new Error("Invalid CBC exchange-rate dataset.");
-  const dateParts = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Taipei" }).formatToParts(now);
-  const { year, month, day } = Object.fromEntries(dateParts.map(({ type, value }) => [type, value]));
-  const today = `${year}-${month}-${day}`;
+  const today = new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
   let latest;
   for (const row of rows) {
     const date = /^(\d{4})(\d{2})(\d{2})$/.exec(row?.["日期"] ?? "");
@@ -26,19 +25,42 @@ export function latestCbcRate(rows, now = new Date()) {
   return { ...latest, source: "cbc", updatedAt: now.toISOString() };
 }
 
-async function refreshQuote() {
-  let quote;
+async function getFeed(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3_000);
+  let response;
   try {
-    const response = await fetch(CBC_URL, { signal: AbortSignal.timeout(5_000), redirect: "error" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    quote = latestCbcRate(await response.json());
-  } catch (error) {
-    console.warn("CBC JSON source unavailable:", error instanceof Error ? error.message : "Unknown error");
-    const response = await fetch(CBC_TABLE_URL, { signal: AbortSignal.timeout(5_000), redirect: "error" });
-    if (!response.ok) throw new Error(`CBC closing-rate table HTTP ${response.status}`);
-    const rows = [...(await response.text()).matchAll(/<td data-th="標題\(日期\)">\s*<span>(\d{4})\/(\d{2})\/(\d{2})<\/span>\s*<\/td>\s*<td data-th="NTD\/USD">\s*<span>(\d+(?:\.\d+)?)<\/span>\s*<\/td>/g)];
-    quote = latestCbcRate(rows.map(([, y, m, d, rate]) => ({ "日期": `${y}${m}${d}`, NTD_USD: rate })));
+    response = await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
   }
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response;
+}
+
+async function cbcTableQuote() {
+  const html = await (await getFeed(CBC_TABLE_URL)).text();
+  const rows = [...html.matchAll(/<td data-th="標題\(日期\)">\s*<span>(\d{4})\/(\d{2})\/(\d{2})<\/span>\s*<\/td>\s*<td data-th="NTD\/USD">\s*<span>(\d+(?:\.\d+)?)<\/span>\s*<\/td>/g)];
+  return latestCbcRate(rows.map(([, y, m, d, rate]) => ({ "日期": `${y}${m}${d}`, NTD_USD: rate })));
+}
+
+async function frankfurterQuote() {
+  const { date, base, quote, rate } = await (await getFeed(FRANKFURTER_URL)).json();
+  if (base !== "USD" || quote !== "TWD" || typeof rate !== "number" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error("Invalid reference-rate response.");
+  }
+  return { ...latestCbcRate([{ "日期": date.replaceAll("-", ""), NTD_USD: String(rate) }]), source: "frankfurter" };
+}
+
+async function refreshQuote() {
+  const quote = await getFeed(CBC_URL).then((response) => response.json()).then((rows) => latestCbcRate(rows))
+    .catch((error) => {
+      console.warn("CBC JSON source unavailable:", error instanceof Error ? error.message : "Unknown error");
+      return cbcTableQuote();
+    }).catch((error) => {
+      console.warn("CBC closing-rate table unavailable:", error instanceof Error ? error.message : "Unknown error");
+      return frankfurterQuote();
+    });
   cachedQuote = { quote, expires: Date.now() + CACHE_DURATION_MS };
   return quote;
 }
@@ -54,7 +76,8 @@ export default {
       return Response.json(quote, { headers: { ...PUBLIC_HEADERS, "Cache-Control": "public, max-age=0, s-maxage=900" } });
     } catch (error) {
       console.warn("CBC closing rate unavailable:", error instanceof Error ? error.message : "Unknown error");
-      return Response.json({ error: "Closing rate unavailable" }, { status: 503, headers: { ...PUBLIC_HEADERS, "Cache-Control": "no-store" } });
+      const status = error instanceof Error ? /^HTTP \d{3}$/.exec(error.message)?.[0] ?? error.name : "Error";
+      return Response.json({ error: "Closing rate unavailable", status }, { status: 503, headers: { ...PUBLIC_HEADERS, "Cache-Control": "no-store" } });
     }
   },
 };

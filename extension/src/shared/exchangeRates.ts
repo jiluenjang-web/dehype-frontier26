@@ -8,6 +8,7 @@ export interface ExchangeQuote {
   twdPerUsd: number;
   rateDate: string;
   updatedAt: string;
+  source: "cbc" | "frankfurter";
 }
 
 export function isExchangeCurrency(value: unknown): value is ExchangeCurrency {
@@ -27,13 +28,13 @@ export async function fetchExchangeRate(fetchRate: typeof fetch = fetch): Promis
   if (!response.ok) throw new Error("Dehype 暫時無法提供匯率，預算仍無法判定。");
 
   const payload: unknown = await response.json().catch(() => null);
-  if (!isRecord(payload) || payload.source !== "cbc" || typeof payload.rateDate !== "string" ||
+  if (!isRecord(payload) || (payload.source !== "cbc" && payload.source !== "frankfurter") || typeof payload.rateDate !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(payload.rateDate) || !Number.isFinite(Date.parse(payload.rateDate)) ||
     typeof payload.updatedAt !== "string" || !Number.isFinite(Date.parse(payload.updatedAt)) ||
     typeof payload.twdPerUsd !== "number" || !Number.isFinite(payload.twdPerUsd) || payload.twdPerUsd <= 0) {
     throw new Error("Dehype 回傳的匯率或更新時間無法驗證。");
   }
-  return { twdPerUsd: payload.twdPerUsd, rateDate: payload.rateDate, updatedAt: payload.updatedAt };
+  return { twdPerUsd: payload.twdPerUsd, rateDate: payload.rateDate, updatedAt: payload.updatedAt, source: payload.source };
 }
 
 export function convertExchangePrice(price: ParsedPrice, target: ExchangeCurrency, quote: ExchangeQuote): ParsedPrice {

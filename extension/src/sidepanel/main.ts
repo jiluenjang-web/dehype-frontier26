@@ -660,7 +660,8 @@ async function compareWithExchangeRate(): Promise<void> {
     context.converted = convertExchangePrice(context.price, context.target, quote);
     const updated = new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Taipei" })
       .format(new Date(quote.updatedAt));
-    exchangeStatus.textContent = `1 USD = ${quote.twdPerUsd} TWD · 央行 ${quote.rateDate} 收盤匯率 · Dehype 更新 ${updated}（台灣時間）`;
+    const rateLabel = quote.source === "cbc" ? `央行 ${quote.rateDate} 收盤匯率` : `Frankfurter ${quote.rateDate} 參考匯率`;
+    exchangeStatus.textContent = `1 USD = ${quote.twdPerUsd} TWD · ${rateLabel} · Dehype 更新 ${updated}（台灣時間）`;
     renderExchangeResult(context);
   } catch (error) {
     if (exchangeContext === context) exchangeStatus.textContent = errorMessage(error);
