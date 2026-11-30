@@ -2,6 +2,9 @@ import { isTaiwanRetailOrigin, readPromotionPage, taiwanProductRetailer, temuPro
 import { findTaiwanNeutralRoot, findTaiwanNeutralizationTargets, readTaiwanProductCopy, usableTaiwanRewrite } from "../adapters/taiwanNeutralization";
 import type { TaiwanRetailer } from "../shared/structuredOffers";
 import { AUDIT_REQUEST, type AuditSnapshot } from "../shared/promotionAudit";
+import { AI_SETTINGS_KEY } from "../shared/aiSettings";
+import { validateNeedMatchResult } from "../shared/needMatch";
+import { applyTaiwanNeedMatchModel, evaluateTaiwanNeedMatch, TAIWAN_NEED_MATCH_AI, TAIWAN_NEED_MATCH_GET, TAIWAN_NEED_MATCH_UPDATED, type TaiwanNeedMatchView } from "../shared/taiwanNeedMatch";
 import { TemuSearchAdapter } from "../adapters/temuSearchAdapter";
 import {
   applyInlineRebuild,
@@ -59,6 +62,7 @@ interface WaitOptions {
 
 type ContentResponse =
   | { type: typeof AUDIT_REQUEST; snapshot: AuditSnapshot | null; message?: string }
+  | { type: typeof TAIWAN_NEED_MATCH_GET; view: TaiwanNeedMatchView | null }
   | RebuildCurrentProductResponse
   | RestoreCurrentProductResponse
   | GetPageStateResponse
@@ -72,6 +76,9 @@ let stopNavigationMonitor: (() => void) | undefined;
 let activeRebuildUrl: string | undefined;
 let pendingNeedMatchTimer: number | undefined;
 let lastNeedMatchSignature = "";
+let taiwanNeedMatch: { pageUrl: string; signature: string; view: TaiwanNeedMatchView } | undefined;
+let taiwanNeedMatchRevision = 0;
+let taiwanOriginalCopy: { name: string; description: string | undefined } | undefined;
 let lastObservedUrl =
   typeof window !== "undefined" ? window.location.href : "";
 
@@ -213,6 +220,7 @@ export function restoreCurrentProduct(): RestoreCurrentProductResponse {
   activeRebuild?.restore();
   activeRebuild = undefined;
   activeResponse = undefined;
+  taiwanOriginalCopy = undefined;
   activeRebuildUrl = undefined;
   stopNavigationMonitor?.();
   stopNavigationMonitor = undefined;
@@ -274,6 +282,9 @@ async function rebuildTaiwanProduct(retailer: TaiwanRetailer, useAi: boolean): P
     };
     activeRebuild = rebuild;
     activeResponse = response;
+    if (rebuild.appliedFields.length > 0) {
+      taiwanOriginalCopy = { name: snapshot.product, description: copy.find(({ field }) => field === "description")?.value };
+    }
     startNavigationMonitor(pageUrl, surface);
     return response;
   } catch (error) {
@@ -285,6 +296,9 @@ async function rebuildTaiwanProduct(retailer: TaiwanRetailer, useAi: boolean): P
 export async function analyzeCurrentProductNeedMatch(
   options: WaitOptions = {},
 ): Promise<boolean> {
+  const pageUrl = window.location.href;
+  const retailer = taiwanProductRetailer(pageUrl);
+  if (retailer) return analyzeTaiwanProductNeedMatch(pageUrl, retailer);
   const userNeed = await loadCurrentUserNeed();
   if (!userNeed) return false;
 
@@ -307,11 +321,64 @@ export async function analyzeCurrentProductNeedMatch(
   return true;
 }
 
+async function analyzeTaiwanProductNeedMatch(pageUrl: string, retailer: TaiwanRetailer): Promise<boolean> {
+  const revision = taiwanNeedMatchRevision;
+  const need = await loadCurrentUserNeed();
+  if (revision !== taiwanNeedMatchRevision || pageUrl !== window.location.href) return false;
+  const surface = findTaiwanNeutralRoot(document, retailer);
+  let snapshot: AuditSnapshot | undefined;
+  if (surface && need) {
+    try { snapshot = readPromotionPage(document, pageUrl, false); } catch { /* The product may still be loading. */ }
+  }
+  if (!surface || !snapshot || !need) {
+    if (taiwanNeedMatch) {
+      taiwanNeedMatch = undefined;
+      notifyTaiwanNeedMatchUpdated();
+    }
+    return false;
+  }
+  const name = (taiwanOriginalCopy?.name ?? snapshot.product).slice(0, 300);
+  const description = taiwanOriginalCopy?.description ?? readTaiwanProductCopy(surface, retailer).find(({ field }) => field === "description")?.value;
+  const variant = snapshot.variant?.slice(0, 160);
+  const facts = { name, price: snapshot.preview?.price, variant, description };
+  const signature = JSON.stringify({ pageUrl, facts, need });
+  if (taiwanNeedMatch?.signature === signature) return false;
+  const result = evaluateTaiwanNeedMatch(facts, need);
+  const entry = { pageUrl, signature, view: { result, source: "local" } as TaiwanNeedMatchView };
+  taiwanNeedMatch = entry;
+  notifyTaiwanNeedMatchUpdated();
+  if (need.mustHave.length + need.niceToHave.length + need.exclude.length > 0) {
+    try {
+      const response: unknown = await chrome.runtime.sendMessage({
+        type: TAIWAN_NEED_MATCH_AI, name,
+        description: [variant && `目前選擇的規格：${variant}`, description].filter(Boolean).join("\n"),
+      });
+      if (!response || taiwanNeedMatch !== entry || revision !== taiwanNeedMatchRevision || pageUrl !== window.location.href) return true;
+      const model = validateNeedMatchResult(response);
+      entry.view = { source: "model", result: applyTaiwanNeedMatchModel(result, model) };
+      notifyTaiwanNeedMatchUpdated();
+    } catch {
+      // The on-device result is already available if the provider fails.
+    }
+  }
+  return true;
+}
+
+function notifyTaiwanNeedMatchUpdated(): void {
+  void chrome.runtime.sendMessage({ type: TAIWAN_NEED_MATCH_UPDATED }).catch(() => {
+    // The side panel may be closed.
+  });
+}
+
 export function handleContentMessage(
   message: unknown,
   sendResponse: (response: ContentResponse) => void,
 ): boolean {
   if (activeRebuildUrl !== undefined && activeRebuildUrl !== window.location.href) restoreCurrentProduct();
+  if (typeof message === "object" && message !== null && "type" in message && message.type === TAIWAN_NEED_MATCH_GET) {
+    sendResponse({ type: TAIWAN_NEED_MATCH_GET, view: taiwanNeedMatch?.pageUrl === window.location.href ? taiwanNeedMatch.view : null });
+    return false;
+  }
   if (typeof message === "object" && message !== null && "type" in message && message.type === AUDIT_REQUEST) {
     try {
       if (activeRebuild?.targetsAreConnected()) throw new Error("Restore the original page before checking promotion wording.");
@@ -635,14 +702,21 @@ function startNeedMatchAutomation(): void {
   if (!chrome.storage?.local || !chrome.storage.onChanged) return;
 
   window.__dehypeStopNeedMatchAutomation?.();
+  const taiwan = isTaiwanRetailOrigin(window.location.href);
 
   const storageListener = (
     changes: Record<string, chrome.storage.StorageChange>,
     areaName: string,
   ): void => {
-    if (areaName !== "local" || !(USER_NEED_STORAGE_KEY in changes)) {
+    if (areaName !== "local") return;
+    if (taiwan && (AI_SETTINGS_KEY in changes || USER_NEED_STORAGE_KEY in changes)) {
+      taiwanNeedMatchRevision += 1;
+      taiwanNeedMatch = undefined;
+      notifyTaiwanNeedMatchUpdated();
+      scheduleNeedMatchAnalysis();
       return;
     }
+    if (!(USER_NEED_STORAGE_KEY in changes)) return;
 
     if (changes[USER_NEED_STORAGE_KEY]?.newValue === undefined) {
       lastNeedMatchSignature = "";
@@ -656,14 +730,29 @@ function startNeedMatchAutomation(): void {
   patchHistoryNavigation();
   window.addEventListener("popstate", handlePossibleProductNavigation);
   window.addEventListener("hashchange", handlePossibleProductNavigation);
-  const observer = new MutationObserver(handlePossibleProductNavigation);
-  observer.observe(document.documentElement, { childList: true, subtree: true });
+  const trackRetailChange = (): void => {
+    if (pendingNeedMatchTimer === undefined && taiwanProductRetailer(window.location.href)) scheduleNeedMatchAnalysis();
+  };
+  const observer = new MutationObserver((records) => {
+    handlePossibleProductNavigation();
+    if (!taiwan || pendingNeedMatchTimer !== undefined) return;
+    const retailer = taiwanProductRetailer(window.location.href);
+    const surface = retailer && findTaiwanNeutralRoot(document, retailer);
+    if (!taiwanNeedMatch || !surface || records.some(({ target, addedNodes }) =>
+      surface.contains(target) || Array.from(addedNodes).some((node) => node.contains(surface)))) trackRetailChange();
+  });
+  observer.observe(document.documentElement, {
+    childList: true, subtree: true,
+    ...(taiwan && { characterData: true, attributes: true, attributeFilter: ["aria-checked", "aria-pressed", "aria-selected", "class", "hidden"] }),
+  });
+  if (taiwan) document.addEventListener("change", trackRetailChange);
   window.__dehypeStopNeedMatchAutomation = () => {
     if (pendingNeedMatchTimer !== undefined) {
       window.clearTimeout(pendingNeedMatchTimer);
       pendingNeedMatchTimer = undefined;
     }
     observer.disconnect();
+    if (taiwan) document.removeEventListener("change", trackRetailChange);
     window.removeEventListener("popstate", handlePossibleProductNavigation);
     window.removeEventListener("hashchange", handlePossibleProductNavigation);
     if (typeof chrome !== "undefined") {
@@ -671,7 +760,7 @@ function startNeedMatchAutomation(): void {
     }
   };
 
-  if (window.__dehypeSkipInitialNeedMatch) {
+  if (window.__dehypeSkipInitialNeedMatch && !taiwan) {
     window.__dehypeSkipInitialNeedMatch = false;
   } else {
     scheduleNeedMatchAnalysis();
@@ -696,6 +785,10 @@ function handlePossibleProductNavigation(): void {
   if (window.location.href === lastObservedUrl) return;
   lastObservedUrl = window.location.href;
   restoreCurrentProduct();
+  if (taiwanNeedMatch) {
+    taiwanNeedMatch = undefined;
+    notifyTaiwanNeedMatchUpdated();
+  }
   scheduleNeedMatchAnalysis();
 }
 
@@ -780,9 +873,9 @@ if (
     decisionReplayRecorder.start();
     window.__dehypeStopDecisionReplayRecorder = () =>
       decisionReplayRecorder.stop();
-    startNeedMatchAutomation();
     void resumeDomSearch();
   }
+  startNeedMatchAutomation();
 }
 
 declare global {

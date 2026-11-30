@@ -32,6 +32,7 @@ export interface AiSettingsRemote extends AiCredentials {
   version: typeof AI_SETTINGS_VERSION;
   state: "remote";
   consentVersion: typeof AI_REMOTE_CONSENT_VERSION;
+  taiwanNeedMatchConsent?: true;
 }
 
 export type AiSettings = AiSettingsUnconfigured | AiSettingsRemote;
@@ -83,6 +84,7 @@ export function validateAiSettings(value: unknown): AiSettings {
       state: "remote",
       ...validateCredentials(value),
       consentVersion: AI_REMOTE_CONSENT_VERSION,
+      ...(value.taiwanNeedMatchConsent === true && { taiwanNeedMatchConsent: true as const }),
     };
   }
 

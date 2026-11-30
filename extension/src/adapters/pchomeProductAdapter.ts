@@ -11,7 +11,7 @@ export function isPchomeProductPage(pageUrl: string): boolean {
   return url !== null && isPchomeOrigin(url) && /^\/prod\/[A-Z0-9]+-[A-Z0-9]+\/?$/i.test(url.pathname);
 }
 
-export function extractPchomeProductPreview(document: Document) {
+export function extractPchomeProductPreview(document: Document, includeOffers = true) {
   return readTaiwanProduct(document, "pchome", {
     summary: pchomeProductSummary,
     headings: '[data-regression="prod_info_name"], h1',
@@ -21,5 +21,5 @@ export function extractPchomeProductPreview(document: Document) {
       '[data-regression="prod_promoItem"]', '[data-regression="prod_discount_title"]',
       '[data-regression="prod_coupon"]', '[data-regression="prod_info_payment"] a',
     ],
-  });
+  }, includeOffers);
 }

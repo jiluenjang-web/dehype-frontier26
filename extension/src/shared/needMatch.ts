@@ -106,7 +106,7 @@ export async function clearNeedMatchAnalysis(
   await storage.remove(NEED_MATCH_STORAGE_KEY);
 }
 
-function validateNeedMatchResult(value: unknown): NeedMatchResult {
+export function validateNeedMatchResult(value: unknown): NeedMatchResult {
   if (
     !isRecord(value) ||
     !isNonEmptyString(value.productName) ||

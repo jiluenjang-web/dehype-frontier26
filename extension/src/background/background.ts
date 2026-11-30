@@ -1,6 +1,9 @@
 import { runNeutralizeWorkflow } from "./neutralizeWorkflow.js";
 import { runNeedMatchWorkflow } from "./needMatchWorkflow.js";
-import { classifyPromotionWording, type ProviderFetch } from "./aiProvider.js";
+import { analyzeNeedMatch, classifyPromotionWording, type ProviderFetch } from "./aiProvider.js";
+import { taiwanProductRetailer } from "../adapters/promotionPageAdapters.js";
+import { TAIWAN_NEED_MATCH_AI } from "../shared/taiwanNeedMatch.js";
+import { loadUserNeed } from "../shared/userNeed.js";
 import { getAiSettingsStatus, loadAiSettings } from "../shared/aiSettings.js";
 import { AUDIT_AI_REQUEST, cleanAuditText, isAuditLines } from "../shared/promotionAudit.js";
 import {
@@ -113,6 +116,13 @@ if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
             },
           }),
         );
+      return true;
+    }
+
+    if (isRecord(message) && message.type === TAIWAN_NEED_MATCH_AI) {
+      if (sender.frameId !== 0 || !taiwanProductRetailer(sender.url ?? "")) return false;
+      void analyzeTaiwanNeedMatch(message.name, message.description)
+        .then(sendResponse).catch(() => sendResponse(null));
       return true;
     }
 
@@ -261,6 +271,21 @@ export async function neutralizeWithSavedSettings(
           : "The model response could not be used.",
     };
   }
+}
+
+async function analyzeTaiwanNeedMatch(name: unknown, description: unknown) {
+  const storage = chrome.storage.local;
+  const settings = await loadAiSettings(storage);
+  if (settings.state !== "remote" || !settings.taiwanNeedMatchConsent) return null;
+  const need = await loadUserNeed(storage);
+  if (!need || need.mustHave.length + need.niceToHave.length + need.exclude.length === 0) return null;
+  if (typeof name !== "string" || name.length > 300 || !name.trim()) return null;
+  return analyzeNeedMatch({
+    settings,
+    productValues: { name, ...(typeof description === "string" && { description: description.slice(0, 800) }) },
+    userNeed: { ...need, minBudget: null, maxBudget: null },
+    fetchImpl: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(12_000) }),
+  });
 }
 
 export async function analyzeNeedMatchWithSavedSettings(

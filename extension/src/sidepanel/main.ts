@@ -13,10 +13,13 @@ import {
   loadNeedMatchAnalysis,
   NEED_MATCH_STORAGE_KEY,
   validateNeedMatchAnalysisState,
+  validateNeedMatchResult,
   type NeedMatchAnalysisState,
   type NeedMatchItem,
+  type NeedMatchResult,
   type NeedMatchStatus,
 } from "../shared/needMatch.js";
+import { TAIWAN_NEED_MATCH_GET, TAIWAN_NEED_MATCH_UPDATED, type TaiwanNeedMatchView } from "../shared/taiwanNeedMatch.js";
 import {
   createPriceBins,
   isBinInBudget,
@@ -70,6 +73,7 @@ const needMatchStatus = requiredElement<HTMLElement>("#need-match-status");
 const needMatchProduct = requiredElement<HTMLElement>("#need-match-product");
 const needMatchExplanation = requiredElement<HTMLElement>("#need-match-explanation");
 const needMatchDetails = requiredElement<HTMLElement>("#need-match-details");
+const taiwanNeedBudgetNote = requiredElement<HTMLElement>("#taiwan-need-budget-note");
 const priceStatus = requiredElement<HTMLElement>("#price-status");
 const priceChart = requiredElement<HTMLElement>("#price-chart");
 const priceBudgetLabel = requiredElement<HTMLElement>("#price-budget-label");
@@ -85,6 +89,7 @@ const providerInput = requiredElement<HTMLSelectElement>("#provider");
 const modelInput = requiredElement<HTMLInputElement>("#model");
 const apiKeyInput = requiredElement<HTMLInputElement>("#api-key");
 const consentInput = requiredElement<HTMLInputElement>("#remote-consent");
+const taiwanNeedConsentInput = requiredElement<HTMLInputElement>("#taiwan-need-ai-consent");
 const saveSettingsButton = requiredElement<HTMLButtonElement>("#save-settings-button");
 const settingsSummary = requiredElement<HTMLElement>("#settings-summary");
 const aiSetupNotice = requiredElement<HTMLButtonElement>("#ai-setup-notice");
@@ -93,6 +98,8 @@ const settingsLink = requiredElement<HTMLButtonElement>("#settings-link");
 let hasSavedValue = false;
 let isEditing = true;
 let needMatchViewRevision = 0;
+let activeTaiwanTabId: number | undefined;
+let pageStateRevision = 0;
 let priceComparisonRevision = 0;
 let currentView: ViewName = "home";
 let isNeutralized = false;
@@ -131,6 +138,7 @@ form.addEventListener("submit", async (event) => {
     populateForm(userNeed);
     renderSummary(userNeed);
     setEditing(false);
+    if (activeTaiwanTabId !== undefined) void initializeNeedMatchAnalysis();
     setStatus("User needs saved in this browser.", "success");
   } catch (error) {
     setStatus(errorMessage(error), "error");
@@ -171,8 +179,10 @@ resetButton.addEventListener("click", async () => {
 });
 
 if (globalThis.chrome?.runtime?.onMessage) {
-  chrome.runtime.onMessage.addListener((message: unknown) => {
-    if (isPriceComparisonResult(message) && currentView === "prices") {
+  chrome.runtime.onMessage.addListener((message: unknown, sender) => {
+    if (typeof message === "object" && message !== null && "type" in message && message.type === TAIWAN_NEED_MATCH_UPDATED) {
+      if (activeTaiwanTabId !== undefined && sender.tab?.id === activeTaiwanTabId && !isEditing) void initializeNeedMatchAnalysis();
+    } else if (isPriceComparisonResult(message) && currentView === "prices") {
       renderPriceComparison(message);
     } else if (isPriceComparisonError(message) && currentView === "prices") {
       priceStatus.textContent = message.message;
@@ -181,7 +191,7 @@ if (globalThis.chrome?.runtime?.onMessage) {
 }
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName !== "local" || !(NEED_MATCH_STORAGE_KEY in changes)) return;
+  if (areaName !== "local" || activeTaiwanTabId !== undefined || !(NEED_MATCH_STORAGE_KEY in changes)) return;
   const value = changes[NEED_MATCH_STORAGE_KEY]?.newValue;
   needMatchViewRevision += 1;
   if (value === undefined) {
@@ -208,7 +218,6 @@ document.addEventListener("visibilitychange", () => {
 void initialize();
 
 async function initialize(): Promise<void> {
-  void initializeNeedMatchAnalysis();
   await Promise.all([
     initializeUserNeed(),
     initializeSettings(),
@@ -244,6 +253,7 @@ async function initializeSettings(): Promise<void> {
     if (settings.model) modelInput.value = settings.model;
     if (settings.apiKey) apiKeyInput.value = settings.apiKey;
     consentInput.checked = settings.state === "remote" && settings.consentVersion === AI_REMOTE_CONSENT_VERSION;
+    taiwanNeedConsentInput.checked = settings.state === "remote" && settings.taiwanNeedMatchConsent === true;
     renderSettingsSummary(settings);
   } catch (error) {
     setStatus(errorMessage(error), "error");
@@ -259,25 +269,32 @@ function showView(view: ViewName): void {
   document.documentElement.scrollTop = 0;
   document.body.scrollTop = 0;
   if (leavingPrices) void exitPriceComparison();
+  if (view === "needs" && activeTaiwanTabId !== undefined && !isEditing) void initializeNeedMatchAnalysis();
 }
 
 async function initializePageState(): Promise<void> {
+  const revision = ++pageStateRevision;
+  let taiwanTabId: number | undefined;
   localNeutralization = false;
   setProductAvailability("checking");
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (revision !== pageStateRevision) return;
     if (typeof tab?.id !== "number") {
       setProductAvailability("unsupported");
       return;
     }
     const tabUrl = typeof tab.url === "string" ? tab.url : "";
     localNeutralization = Boolean(taiwanProductRetailer(tabUrl));
+    if (localNeutralization) taiwanTabId = tab.id;
     try {
       const response: unknown = await chrome.tabs.sendMessage(tab.id, {
         type: "DEHYPE_GET_PAGE_STATE",
       });
+      if (revision !== pageStateRevision) return;
       if (isPageStateResponse(response)) {
         localNeutralization = response.localNeutralization === true || localNeutralization;
+        if (localNeutralization) taiwanTabId = tab.id;
         if (!response.supportedProduct) setProductAvailability("unsupported");
         else {
           setProductAvailability("supported");
@@ -289,13 +306,21 @@ async function initializePageState(): Promise<void> {
       // A supported tab opened before the latest extension reload can be
       // neutralized after the action injects the current content script.
     }
+    if (revision !== pageStateRevision) return;
     setProductAvailability(
       localNeutralization || isSupportedTemuProductUrl(tabUrl)
         ? "supported"
         : "unsupported",
     );
   } catch {
-    setProductAvailability("unsupported");
+    if (revision === pageStateRevision) setProductAvailability("unsupported");
+  } finally {
+    if (revision === pageStateRevision) {
+      if (activeTaiwanTabId !== taiwanTabId) hideNeedMatchAnalysis();
+      activeTaiwanTabId = taiwanTabId;
+      taiwanNeedBudgetNote.hidden = activeTaiwanTabId === undefined;
+      void initializeNeedMatchAnalysis();
+    }
   }
 }
 
@@ -402,7 +427,10 @@ async function saveCurrentSettings({ allowStructuralFallback = false }: { allowS
     return saveAiSettings(chrome.storage.local, { ...base, state: "unconfigured" });
   }
   await revokeUnusedProviderPermissions(chrome.permissions, providerInput.value);
-  return saveAiSettings(chrome.storage.local, { ...base, consentVersion: AI_REMOTE_CONSENT_VERSION });
+  return saveAiSettings(chrome.storage.local, {
+    ...base, consentVersion: AI_REMOTE_CONSENT_VERSION,
+    ...(taiwanNeedConsentInput.checked && { taiwanNeedMatchConsent: true }),
+  });
 }
 
 function renderSettingsSummary(settings: AiSettings): void {
@@ -416,6 +444,24 @@ function providerLabel(provider: string): string {
 }
 
 async function initializeNeedMatchAnalysis(): Promise<void> {
+  if (activeTaiwanTabId !== undefined) {
+    if (isEditing) return;
+    const revision = ++needMatchViewRevision;
+    try {
+      const response: unknown = await chrome.tabs.sendMessage(activeTaiwanTabId, { type: TAIWAN_NEED_MATCH_GET });
+      if (revision !== needMatchViewRevision) return;
+      if (typeof response === "object" && response !== null && "type" in response && response.type === TAIWAN_NEED_MATCH_GET &&
+        "view" in response && typeof response.view === "object" && response.view !== null && "result" in response.view &&
+        "source" in response.view && (response.view.source === "local" || response.view.source === "model")) {
+        renderNeedMatchResult(validateNeedMatchResult(response.view.result), response.view.source);
+      } else {
+        hideNeedMatchAnalysis();
+      }
+    } catch {
+      if (revision === needMatchViewRevision) hideNeedMatchAnalysis();
+    }
+    return;
+  }
   const revision = needMatchViewRevision;
   try {
     const analysis = await loadNeedMatchAnalysis(chrome.storage.local);
@@ -476,10 +522,15 @@ function renderNeedMatchAnalysis(analysis: NeedMatchAnalysisState): void {
     renderNeedMatchError(analysis.message);
     return;
   }
-  const { result } = analysis;
+  renderNeedMatchResult(analysis.result);
+}
+
+function renderNeedMatchResult(result: NeedMatchResult, source?: TaiwanNeedMatchView["source"]): void {
+  needMatchSection.hidden = false;
+  needMatchDetails.replaceChildren();
   setMatchStatus(needMatchStatus, result.status);
   needMatchProduct.textContent = compactProductName(result.productName);
-  needMatchExplanation.textContent = result.explanation;
+  needMatchExplanation.textContent = source ? `${source === "model" ? "AI-assisted" : "On-device"} · ${result.explanation}` : result.explanation;
   appendAssessmentRows("Budget", result.budget ? [{ requirement: "Budget", ...result.budget }] : []);
   appendAssessmentRows("Must have", result.mustHave);
   appendAssessmentRows("Nice to have", result.niceToHave);
@@ -507,11 +558,11 @@ function appendAssessmentRows(title: string, items: NeedMatchItem[]): void {
   const list = document.createElement("ul");
   list.className = "assessment-list";
   if (items.length === 0) list.append(createAssessmentRow(title, "unknown"));
-  else for (const item of items) list.append(createAssessmentRow(item.requirement, item.status));
+  else for (const item of items) list.append(createAssessmentRow(item.requirement, item.status, item.explanation));
   needMatchDetails.append(list);
 }
 
-function createAssessmentRow(label: string, matchStatus: NeedMatchStatus): HTMLLIElement {
+function createAssessmentRow(label: string, matchStatus: NeedMatchStatus, explanation?: string): HTMLLIElement {
   const item = document.createElement("li");
   item.className = "assessment-row";
   item.dataset.matchStatus = matchStatus;
@@ -524,6 +575,12 @@ function createAssessmentRow(label: string, matchStatus: NeedMatchStatus): HTMLL
   const text = document.createElement("span");
   text.className = "assessment-label";
   text.textContent = label;
+  if (explanation) {
+    const detail = document.createElement("small");
+    detail.className = "assessment-explanation";
+    detail.textContent = explanation;
+    text.append(detail);
+  }
   item.append(icon, text);
   return item;
 }

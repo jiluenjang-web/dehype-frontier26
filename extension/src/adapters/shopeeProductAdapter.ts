@@ -13,8 +13,8 @@ export function isShopeeProductPage(pageUrl: string): boolean {
     /^\/(?:product\/\d+\/\d+|[^/]+-i\.\d+\.\d+)\/?$/.test(url.pathname);
 }
 
-export function extractShopeeProductPreview(document: Document) {
-  const summary = document.querySelector(shopeeProductSummary);
+export function extractShopeeProductPreview(document: Document, includeOffers = true) {
+  const summary = includeOffers ? document.querySelector(shopeeProductSummary) : null;
   const details = Array.from(summary?.querySelectorAll(voucherDetails) ?? []);
   const hasVisibleDetails = details.some((card) => {
     const subtitle = card.querySelector('[data-testid="vcSubtitle"]');
@@ -33,5 +33,5 @@ export function extractShopeeProductPreview(document: Document) {
       element.closest(".voucher-ticket-list")?.querySelector(".voucher-ticket-list__header") ??
       element.closest(".mini-vouchers")?.querySelector(".mini-vouchers__label"),
     readSummaryLines: true,
-  });
+  }, includeOffers);
 }

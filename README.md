@@ -66,7 +66,14 @@ Only the readable title and available short description are sent to the saved
 provider. If no applicable rewrite is returned, recognized promotional blocks
 are still hidden locally. **Restore original page** restores any rewritten text
 and hidden blocks so you can inspect offer wording in Promotion check.
-On-page Need Match, price comparison and Decision Replay still run on Temu.
+**User Need** compares the displayed product with your saved requirements on
+all four retailers. On the Taiwan sites, the displayed item price is compared
+with your budget in NT dollars. Local matching checks explicitly listed
+criteria and leaves missing or ambiguous details as unknown. In **AI settings**
+you can opt in to automatic AI matching on the Taiwan sites for criteria that
+need interpretation. It sends the product title, selected option, available
+short description, and saved text criteria to your provider. Budget matching
+stays on-device. Price comparison and Decision Replay still run on Temu.
 
 ### Run the demo
 

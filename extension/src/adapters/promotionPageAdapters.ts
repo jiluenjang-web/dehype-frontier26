@@ -8,7 +8,7 @@ import { TemuProductAdapter } from "./temuProductAdapter";
 
 interface PromotionPageAdapter {
   isSupportedPage(url: string): boolean;
-  extractPromotionSnapshot(document: Document, url: string): AuditSnapshot;
+  extractPromotionSnapshot(document: Document, url: string, includeOffers?: boolean): AuditSnapshot;
 }
 
 export const temuProductAdapter = new TemuProductAdapter();
@@ -17,10 +17,10 @@ const adapters: PromotionPageAdapter[] = [
   temuProductAdapter,
   {
     isSupportedPage: isShopeeProductPage,
-    extractPromotionSnapshot: extractShopeeProductPreview,
+    extractPromotionSnapshot: (document, _url, includeOffers) => extractShopeeProductPreview(document, includeOffers),
   },
-  { isSupportedPage: isMomoProductPage, extractPromotionSnapshot: extractMomoProductPreview },
-  { isSupportedPage: isPchomeProductPage, extractPromotionSnapshot: extractPchomeProductPreview },
+  { isSupportedPage: isMomoProductPage, extractPromotionSnapshot: (document, _url, includeOffers) => extractMomoProductPreview(document, includeOffers) },
+  { isSupportedPage: isPchomeProductPage, extractPromotionSnapshot: (document, _url, includeOffers) => extractPchomeProductPreview(document, includeOffers) },
 ];
 
 export function isTaiwanRetailOrigin(pageUrl: string): boolean {
@@ -35,8 +35,8 @@ export function taiwanProductRetailer(url: string): TaiwanRetailer | undefined {
   return undefined;
 }
 
-export function readPromotionPage(document: Document, url: string): AuditSnapshot {
+export function readPromotionPage(document: Document, url: string, includeOffers = true): AuditSnapshot {
   const adapter = adapters.find((candidate) => candidate.isSupportedPage(url));
   if (!adapter) throw new Error("請開啟 Temu、蝦皮、momo 或 PChome 24h 商品頁，或在側欄貼上優惠條款。");
-  return adapter.extractPromotionSnapshot(document, url);
+  return adapter.extractPromotionSnapshot(document, url, includeOffers);
 }

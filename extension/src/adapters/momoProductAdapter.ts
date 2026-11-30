@@ -14,14 +14,14 @@ export function isMomoProductPage(pageUrl: string): boolean {
   return url.pathname === path && /^\d+$/.test(url.searchParams.get("i_code") ?? "");
 }
 
-export function extractMomoProductPreview(document: Document) {
+export function extractMomoProductPreview(document: Document, includeOffers = true) {
   return readTaiwanProduct(document, "momo", {
     summary: momoProductSummary,
     headings: '[data-testid="goods-name-content"], h1, .prdName',
-    selectedVariants: '[role="radiogroup"] [aria-checked="true"], .prdSpec [aria-pressed="true"], [data-testid="product-variant"][aria-selected="true"]',
+    selectedVariants: '[role="radiogroup"] [aria-checked="true"], .prdSpec [aria-pressed="true"], [data-testid="product-variant"][aria-selected="true"], .prdSpec select option:checked',
     prices: '[data-testid="price-primary-row"] .font-price, [itemprop="price"], [data-testid="price"], .prdPrice .price',
     barePriceInTwd: true,
     offerCards: [".prdPromotion li", ".prdCoupon li", '[data-testid="momo-promotion"]', '.py-5 .flex-1 > span', '.py-5 a[href*="/edm/"]'],
     readSummaryLines: true,
-  });
+  }, includeOffers);
 }

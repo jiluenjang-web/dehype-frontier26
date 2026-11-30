@@ -76,7 +76,7 @@ function readOffers(root: Element, summary: Element | null, platform: TaiwanReta
   return offers;
 }
 
-export function readTaiwanProduct(document: Document, platform: TaiwanRetailer, layout: TaiwanProductLayout): AuditSnapshot {
+export function readTaiwanProduct(document: Document, platform: TaiwanRetailer, layout: TaiwanProductLayout, includeOffers = true): AuditSnapshot {
   const summary = document.querySelector(layout.summary);
   const main = document.querySelector("main");
   const root = summary ?? main;
@@ -93,7 +93,7 @@ export function readTaiwanProduct(document: Document, platform: TaiwanRetailer, 
     .map((price) => layout.barePriceInTwd && /^\d+(?:,\d{3})*$/.test(price) ? `${price} 元` : price)
     .filter((price) => /^(?:(?:NT\s*)?\$\s*\d+(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:,\d{3})*\s*元)$/.test(price)));
   const price = prices.size === 1 ? [...prices][0] : undefined;
-  const offers = root ? readOffers(platform === "shopee" && main?.contains(root) ? main : root, summary, platform, layout) : [];
+  const offers = includeOffers && root ? readOffers(platform === "shopee" && main?.contains(root) ? main : root, summary, platform, layout) : [];
 
   return {
     product,

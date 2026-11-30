@@ -14,7 +14,7 @@ describe("Dehype side panel", () => {
     changes: Record<string, chrome.storage.StorageChange>,
     areaName: string,
   ) => void;
-  let messageListener: (message: unknown) => void = () => {};
+  let messageListener: (message: unknown, sender?: { tab: { id: number } }) => void = () => {};
   let pageState: GetPageStateResponse = {
     type: "DEHYPE_PAGE_STATE_RESULT",
     neutralized: false,
@@ -122,6 +122,24 @@ describe("Dehype side panel", () => {
     expect(tabsSendMessage.mock.lastCall?.[1]).toEqual({ type: "DEHYPE_REBUILD_CURRENT_PRODUCT", useAiForTaiwanRetail: true });
     expect(input("#neutralize-ai").checked).toBe(false);
     expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it("renders the Taiwan Need Match result for the active tab and shows its evidence", async () => {
+    pageState.localNeutralization = true;
+    storedValues.userNeed = { minBudget: null, maxBudget: 500, mustHave: [], niceToHave: [], exclude: [] };
+    await import("./main.js");
+    await vi.waitFor(() => expect(element("#status").textContent).toBe("Dehype is ready."));
+    tabsSendMessage.mockResolvedValueOnce({
+      type: "DEHYPE_TAIWAN_NEED_MATCH_GET",
+      view: { source: "local", result: { productName: "保溫杯", status: "matched", explanation: "符合預算",
+        budget: { status: "matched", explanation: "頁面標價 NT$239" }, mustHave: [], niceToHave: [], exclude: [] } },
+    });
+    messageListener({ type: "DEHYPE_TAIWAN_NEED_MATCH_UPDATED" }, { tab: { id: 81 } });
+    messageListener({ type: "DEHYPE_TAIWAN_NEED_MATCH_UPDATED" }, { tab: { id: 42 } });
+    await vi.waitFor(() => expect(element("#need-match-product").textContent).toBe("保溫杯"));
+    expect(element("#need-match-explanation").textContent).toContain("On-device");
+    expect(element("#need-match-details").textContent).toContain("NT$239");
+    expect(tabsSendMessage.mock.lastCall).toEqual([42, { type: "DEHYPE_TAIWAN_NEED_MATCH_GET" }]);
   });
 
   it("navigates between home, User Need, and settings without stacking views", async () => {
