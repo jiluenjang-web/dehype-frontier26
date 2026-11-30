@@ -10,6 +10,8 @@ const productUrl = "https://www.temu.com/demo-g-12.html";
 afterEach(() => {
   document.body.replaceChildren();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("promotion check", () => {
@@ -94,6 +96,27 @@ describe("promotion check", () => {
     conflicting.innerHTML = '<span data-testid="current-price">CA$11.00</span>';
     page.body.append(conflicting);
     expect(adapter.extractPromotionSnapshot(page, productUrl).prices).toBeUndefined();
+  });
+
+  test("reads the Temu standard shipping order threshold and distinguishes it from the delivery fee", () => {
+    const wording = "Standard: $2.99 or FREE (orders >= $30.00), Fastest delivery in 4 days";
+    const page = new DOMParser().parseFromString(
+      '<h1>Portable vacuum</h1><main id="rightContent"><span>' + wording + '</span>' +
+      '<div data-testid="recommend"><p>Standard: $3.99 or FREE (orders ≥ $99.00)</p></div></main>',
+      "text/html",
+    );
+    const snapshot = new TemuProductAdapter().extractPromotionSnapshot(page, productUrl);
+    expect(snapshot.lines).toEqual([{ role: "claim", text: wording }]);
+    expect(auditPromotions(snapshot.lines)).toMatchObject([
+      { kind: "shipping", status: "conditional", evidence: [wording] },
+    ]);
+    const modelResponse = (quote: string) => ({ version: 1, claims: [{
+      line: 0, kind: "shipping", terms: [{ field: "minimumSpend", quote }],
+    }] });
+    expect(parsePromotionCandidates(modelResponse("$2.99"), snapshot.lines)).toBeNull();
+    expect(parsePromotionCandidates(modelResponse("$30.00"), snapshot.lines)).toMatchObject([
+      { terms: [{ field: "minimumSpend", quote: "$30.00" }] },
+    ]);
   });
 
   test("rejects model output with invented source lines or detail-only references", () => {
@@ -235,6 +258,85 @@ describe("promotion check", () => {
     expect(sendRemote).not.toHaveBeenCalled();
   });
 
+  test("compares and exports the public shipping wording after a validated provider response", async () => {
+    mountPanel();
+    const wording = "Standard: $2.99 or FREE (orders >= $30.00), Fastest delivery in 4 days";
+    const snapshot = { product: "Portable vacuum", lines: [{ role: "claim", text: wording }] };
+    const sendRemote = vi.fn().mockResolvedValue({ version: 1, claims: [
+      { line: 0, kind: "shipping", terms: [{ field: "minimumSpend", quote: "$30.00" }] },
+    ] });
+    vi.stubGlobal("chrome", {
+      tabs: { query: vi.fn().mockResolvedValue([{ id: 7 }]),
+        sendMessage: vi.fn().mockResolvedValue({ type: AUDIT_REQUEST, snapshot }) },
+      runtime: { sendMessage: sendRemote },
+    });
+    bindPromotionAudit();
+    document.querySelector<HTMLInputElement>("#audit-ai")!.checked = true;
+    document.querySelector<HTMLButtonElement>("#audit-run")!.click();
+    await vi.waitFor(() => expect(document.querySelector(".audit-comparison")?.textContent).toBe(
+      "Local: Conditions apply · AI-assisted: Conditions apply",
+    ));
+    expect(sendRemote).toHaveBeenCalledWith({
+      type: AUDIT_AI_REQUEST, consent: true, lines: snapshot.lines,
+    });
+    const createObjectURL = vi.fn().mockReturnValue("blob:report");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    document.querySelector<HTMLButtonElement>("#audit-download")!.click();
+    const report = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsText(createObjectURL.mock.calls[0]![0] as Blob);
+    });
+    expect(report).toContain("AI-assisted offer analysis");
+    expect(report).toContain("Local: Conditions apply · AI-assisted: Conditions apply");
+    expect(report).toContain("Minimum spend\n$30.00");
+    expect(report).toContain(wording);
+  });
+
+  test("compares the offline example with local rules and resets export on source change", async () => {
+    mountPanel();
+    const sendMessage = vi.fn();
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+    bindPromotionAudit();
+    const source = document.querySelector<HTMLSelectElement>("#audit-source")!;
+    const example = document.querySelector<HTMLInputElement>("#audit-example")!;
+    const download = document.querySelector<HTMLButtonElement>("#audit-download")!;
+    source.value = "nuancedCoupon";
+    source.dispatchEvent(new Event("change"));
+    example.checked = true;
+    example.dispatchEvent(new Event("change"));
+    document.querySelector<HTMLButtonElement>("#audit-run")!.click();
+    expect(document.querySelector("#audit-status")?.textContent).toContain("simulated, offline");
+    expect(document.querySelector(".audit-comparison")?.textContent).toBe(
+      "Local: Insufficient evidence · Example-assisted: Conditions apply",
+    );
+    expect(document.querySelector("#audit-results")?.textContent).toContain("$80 or more");
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(download.hidden).toBe(false);
+    vi.useFakeTimers();
+    const createObjectURL = vi.fn().mockReturnValue("blob:report");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
+    let filename = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      filename = this.download;
+    });
+    download.click();
+    expect(filename).toBe("dehype-promotion-check.txt");
+    const report = createObjectURL.mock.calls[0]?.[0] as Blob;
+    expect(report.type).toBe("text/plain;charset=utf-8");
+    vi.runAllTimers();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:report");
+    source.value = "shipping";
+    source.dispatchEvent(new Event("change"));
+    expect(download.hidden).toBe(true);
+    expect(example.checked).toBe(false);
+    expect(document.querySelector("#audit-results")?.textContent).toBe("");
+  });
+
   test("renders evidence-specific next steps and shows uncertain quotes without a guessed label", async () => {
     mountPanel();
     const snapshot = readPastedPromotion("Free shipping on orders over CA$35 from this seller.\n36% OFF");
@@ -276,7 +378,10 @@ describe("promotion check", () => {
 
 function mountPanel(): void {
   document.body.innerHTML = '<select id="audit-source"><option value="live">Live</option>' +
-    '<option value="shipping">Shipping</option><option value="paste">Paste</option></select><input type="checkbox" id="audit-ai">' +
+    '<option value="shipping">Shipping</option><option value="paste">Paste</option>' +
+    '<option value="nuancedCoupon">Coupon eligibility wording</option></select><input type="checkbox" id="audit-ai">' +
+    '<label id="audit-example-controls" hidden><input type="checkbox" id="audit-example"></label>' +
     '<div id="audit-paste" hidden><textarea id="audit-paste-text"></textarea></div>' +
-    '<button id="audit-run">Run</button><div id="audit-status"></div><div id="audit-results"></div>';
+    '<button id="audit-run">Run</button><div id="audit-status"></div><div id="audit-results"></div>' +
+    '<button id="audit-download" hidden>Download</button>';
 }

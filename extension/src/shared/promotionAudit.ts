@@ -25,10 +25,11 @@ const patterns: Record<PromotionKind, RegExp> = {
   coupon: /\bcoupons?\b|\bvouchers?\b|\bpromo code\b|優惠券|优惠券|折價券|領券|领券/i,
   shipping: /\b(?:shipping|delivery|ships free)\b|免運|免运|包郵|包邮|運費|运费/i,
 };
-const condition = /\b(?:up to|only|minimum|min\.? spend|eligible|selected|first order|new (?:users|customers)|orders? (?:over|of|above)|excludes?)\b|最高|指定|僅限|仅限|滿額|滿\s*\d|满\s*\d|首單|首单/i;
+const condition = /\b(?:up to|only|minimum|min\.? spend|eligible|selected|first order|new (?:users|customers)|orders? (?:over|of|above)|excludes?)\b|\borders?\s*(?:>=|≥|>)\s*(?=[A-Z]{0,3}\s*[$€£¥₩₹]?\s*\d)|最高|指定|僅限|仅限|滿額|滿\s*\d|满\s*\d|首單|首单/i;
+export const standardShippingThreshold = /^standard:\s*(?:[A-Z]{0,3}\s*[$€£¥₩₹])\s*\d+(?:[.,]\d{1,2})?\s+or\s+free\s*\(orders?\s*(?:>=|≥|>)\s*(?:[A-Z]{0,3}\s*[$€£¥₩₹])\s*\d+(?:[.,]\d{1,2})?\)(?:,\s*(?:fastest\s+)?delivery\s+in\s+\d+\s+days?)?[.!]?$/i;
 const itemShipping = /^(?:free shipping (?:for|on) this item|this item ships free|此商品免[運运](?:費|费)?)[.!。]?$/i;
 const genericFreeShipping = /^(?:free shipping|免[運运]|包[郵邮])[.!。]?$/i;
-const leadingSpendCue = /(?:\b(?:minimum(?:\s+(?:order|spend))?|at least|over|above|orders? (?:of|from)|spend|total(?:s|ing)?)\b|滿|满|單筆達|单笔达)[\s:]*[A-Z]{0,3}\s*[$€£¥₩₹]?\s*$/i;
+const leadingSpendCue = /(?:\b(?:minimum(?:\s+(?:order|spend))?|at least|over|above|orders? (?:of|from)|spend|total(?:s|ing)?)\b|\borders?\s*(?:>=|≥|>)|滿|满|單筆達|单笔达)[\s:]*[A-Z]{0,3}\s*[$€£¥₩₹]?\s*$/i;
 const trailingSpendCue = /^\s*(?:[A-Z]{3}\s+)?(?:or more\b|minimum\b|以上)/i;
 const genericVariant = /^(?:(?:this|the|an?)\s+)?(?:coupon|voucher|item|product|offer|discount|free shipping|shipping)[.!]?$/i;
 const shippingTerm = /\b(?:free shipping|standard (?:shipping|delivery)|scheduled delivery|shipping (?:fees?|charges?|on)|delivery (?:fees?|charges?|on))\b|免[運运]|包[郵邮]|[運运]費/i;
@@ -162,11 +163,15 @@ export function auditPromotions(
   prices?: VariantPrices,
 ): AuditResult[] {
   const candidates = lines.flatMap(({ role, text }, line) => role === "claim"
-    ? promotionKinds.filter((kind) => patterns[kind].test(text)).map((kind) => ({ line, kind }))
+    ? promotionKinds.filter((kind) => matchesPromotionKind(kind, text)).map((kind) => ({ line, kind }))
     : []);
   const unique = new Map([...candidates, ...aiCandidates].map((entry) => [`${entry.line}:${entry.kind}`, entry]));
   const claims = [...unique.values()];
   return claims.map((entry) => auditClaim(lines, entry, claims, prices));
+}
+
+function matchesPromotionKind(kind: PromotionKind, text: string): boolean {
+  return patterns[kind].test(text) || (kind === "shipping" && standardShippingThreshold.test(text));
 }
 
 function auditClaim(lines: AuditLine[], entry: PromotionCandidate, claims: PromotionCandidate[], prices?: VariantPrices): AuditResult {
@@ -175,7 +180,7 @@ function auditClaim(lines: AuditLine[], entry: PromotionCandidate, claims: Promo
   const hasAnotherOfferOfSameKind = claims.some((candidate) => candidate.line !== line && candidate.kind === kind);
   const details = hasAnotherOfferOfSameKind ? [] : lines.filter((row) => row.role === "detail" && row.text !== claim);
   const conditions = [claim, ...details.map((row) => row.text)]
-    .filter((text) => patterns[kind].test(text) && condition.test(text));
+    .filter((text) => matchesPromotionKind(kind, text) && condition.test(text));
   const terms = entry.terms ?? [];
   const unclassified = terms.filter(({ field }) => field === "unclassified").map(({ quote }) => quote);
   const evidence = [...new Set([...conditions, ...terms.map(({ quote }) => quote)])];

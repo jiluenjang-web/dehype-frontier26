@@ -1,4 +1,18 @@
-# Dehype
+# Dehype2.0 for AI OpenBuild
+
+## AI OpenBuild edition
+
+The OpenBuild edition adds a local-versus-AI verdict comparison and downloadable
+promotion reports. Open the bundled **Coupon eligibility wording** sample and
+enable the simulated response to try the comparison offline. The sample
+illustrates the validation flow with a fixed example response. A live run uses
+your configured provider after you opt in.
+
+[Try the reviewer](https://dehype2-openbuild-demo.jiluen-jang.chatgpt.site/) ·
+[Watch the OpenBuild walkthrough](https://youtu.be/5ndT4jdzP1g)
+
+See [AI OpenBuild submission notes](docs/ai-openbuild-submission.md) for the
+original Dehype baseline, work reused from SLAY HACKS, and the OpenBuild changes.
 
 ## SLAY HACKS entry · Promotion check
 
@@ -16,7 +30,7 @@ and license are retained below.
 
 ### Run the demo
 
-1. Install Node.js 22 (22.13 or later), run `npm ci` and `npm run build`.
+1. Install Node.js 22 (22.22.2 or later), run `npm ci` and `npm run build`.
 2. In Chrome, open `chrome://extensions`, enable Developer mode, and use **Load
    unpacked** to load `dist/`. Open Dehype and select **Promotion check**.
 3. Choose a bundled sample and press **Check promotion**. The tote has
@@ -139,15 +153,15 @@ Dehype/
 ### 1. 環境需求
 
 - macOS、Windows 或 Linux
-- Node.js `22.13.x`，且版本需小於 `23`
+- Node.js 22（至少 `22.22.2`）
 - npm
 - Chrome 或其他支援 Manifest V3 的 Chromium 瀏覽器
 
 ### 2. 安裝依賴與驗證
 
 ```sh
-git clone https://github.com/ilsao/Dehype.git
-cd Dehype
+git clone https://github.com/jiluenjang-web/Dehype-AI-OpenBuild.git
+cd Dehype-AI-OpenBuild
 npm ci
 npm run lint
 npm test
@@ -163,9 +177,9 @@ npm run build
 2. 開啟右上角的 **Developer mode**。
 3. 選擇 **Load unpacked**。
 4. 指定專案產生的 `dist/` 資料夾。
-5. 開啟 Temu 商品詳細頁（網址需符合 `-g-<id>.html` 形式），再從 Dehype popup 手動執行 **Neutralize** 或開啟 Side Panel。
+5. 開啟 Temu 商品詳細頁（網址需符合 `-g-<id>.html` 形式），點擊工具列上的 Dehype 圖示開啟側邊欄，再選擇 **Neutralize** 或 **Promotion check**。
 
-AI 分析不是必要條件。若要啟用，請在 popup 選擇 provider、輸入模型名稱與自己的 API key，閱讀並勾選資料傳送同意後儲存設定。API key 僅存於本機 Chrome profile，未加密，請勿在截圖、提交或公開展示中暴露。
+如需遠端 AI 分析，請在側邊欄的 **AI settings** 選擇供應商、輸入模型名稱和自己的 API key，閱讀資料傳送說明後再儲存設定。Promotion check 每次執行前另行徵求同意。Decision Replay 的遠端分析使用 Gemini。API key 以未加密的方式保存在本機 Chrome profile，請勿公開。
 
 ### 4. （選用）啟動展示網站
 
@@ -179,8 +193,9 @@ npm run dev
 
 ## 作品展示
 
-- 作品展示網址：[https://ilsao.github.io/Dehype/](https://ilsao.github.io/Dehype/)
-- 評選影片：[https://www.youtube.com/watch?v=eU7sD168kfE](https://www.youtube.com/watch?v=eU7sD168kfE)
+- OpenBuild 試用頁：[Dehype2.0 Reviewer](https://dehype2-openbuild-demo.jiluen-jang.chatgpt.site/)
+- OpenBuild 評選影片：[AI OpenBuild Walkthrough](https://youtu.be/5ndT4jdzP1g)
+- 原版展示網站：[Dehype](https://ilsao.github.io/Dehype/)
 
 ## 限制與未來工作
 

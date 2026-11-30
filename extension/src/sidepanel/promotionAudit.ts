@@ -25,6 +25,15 @@ const statusLabels: Record<AuditStatus, string> = {
   insufficient: "Insufficient evidence",
 };
 
+const exampleResponse = {
+  version: 1,
+  claims: [{ line: 0, kind: "coupon", terms: [
+    { field: "variant", quote: "Brass finish" },
+    { field: "minimumSpend", quote: "$80 or more" },
+    { field: "customerEligibility", quote: "accounts placing their inaugural order" },
+  ] }],
+};
+
 export function samplePromotionPage(name: string): AuditSnapshot {
   const html = Object.hasOwn(samplePages, name) ? samplePages[name] : undefined;
   if (!html) throw new Error("Choose a sample page.");
@@ -42,41 +51,82 @@ export function bindPromotionAudit(): void {
   const results = document.querySelector("#audit-results");
   const pasted = document.querySelector<HTMLTextAreaElement>("#audit-paste-text");
   const pasteControls = document.querySelector<HTMLElement>("#audit-paste");
+  const example = document.querySelector<HTMLInputElement>("#audit-example");
+  const exampleControls = document.querySelector<HTMLElement>("#audit-example-controls");
+  const download = document.querySelector<HTMLButtonElement>("#audit-download");
   if (!button || !source || !ai || !status || !results) return;
 
   const clearResults = () => {
     status.textContent = "";
     results.replaceChildren();
+    if (download) download.hidden = true;
   };
+  download?.addEventListener("click", () => {
+    if (download.hidden) return;
+    const report = ["Dehype · Promotion check", status.textContent,
+      "Checkout eligibility and historical prices are outside this check.",
+      ...Array.from(results.children, (card) =>
+        Array.from(card.querySelectorAll("p, h2, h3, dt, dd, li"), (node) => node.textContent).join("\n")),
+    ].join("\n\n");
+    const url = URL.createObjectURL(new Blob([report], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "dehype-promotion-check.txt";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
   source.addEventListener("change", () => {
     if (pasteControls) pasteControls.hidden = source.value !== "paste";
+    if (exampleControls) exampleControls.hidden = source.value !== "nuancedCoupon";
+    if (example) example.checked = false;
+    ai.checked = false;
+    ai.disabled = false;
+    clearResults();
+  });
+  example?.addEventListener("change", () => {
+    ai.disabled = example.checked;
+    if (example.checked) ai.checked = false;
     clearResults();
   });
   pasted?.addEventListener("input", clearResults);
   button.addEventListener("click", async () => {
     button.disabled = source.disabled = ai.disabled = true;
+    if (example) example.disabled = true;
     if (pasted) pasted.disabled = true;
-    results.replaceChildren();
+    clearResults();
     status.textContent = "Reading promotion wording…";
     const useAi = ai.checked;
     ai.checked = false;
     try {
       const mode = source.value;
+      const useExample = mode === "nuancedCoupon" && example?.checked === true;
       const sample = mode !== "live" && mode !== "paste";
       const snapshot = mode === "live" ? await readActivePromotionPage()
         : mode === "paste" ? readPastedPromotion(pasted?.value ?? "") : samplePromotionPage(mode);
       const hasClaims = snapshot.lines.some((row) => row.role === "claim");
-      const classifications = useAi && hasClaims ? await classify(snapshot) : null;
+      const classifications = useExample ? parsePromotionCandidates(exampleResponse, snapshot.lines)
+        : useAi && hasClaims ? await classify(snapshot) : null;
       const findings = auditPromotions(snapshot.lines, classifications ?? [], snapshot.prices);
+      const localFindings = classifications ? auditPromotions(snapshot.lines, [], snapshot.prices) : null;
       const context = [sample ? "Sample page" : null, snapshot.product, snapshot.variant].filter(Boolean).join(" · ");
-      const method = classifications ? "AI-assisted offer analysis" : useAi && hasClaims
+      const method = useExample ? "Example AI response (simulated, offline)"
+        : classifications ? "AI-assisted offer analysis" : useAi && hasClaims
         ? "AI unavailable. Checked with local rules" : "Checked with local rules";
       status.textContent = `${context}. ${method}. ${findings.length ? "" : "No supported offer wording was found on this page."}`.trim();
-      for (const finding of findings) results.append(renderResult(snapshot, finding, mode === "paste"));
+      for (const finding of findings) {
+        const local = localFindings?.find(({ line, kind }) => line === finding.line && kind === finding.kind);
+        const comparison = localFindings
+          ? `Local: ${local ? verdictLabel(local, mode === "paste") : "Offer not identified"} · ${useExample ? "Example-assisted" : "AI-assisted"}: ${verdictLabel(finding, mode === "paste")}`
+          : undefined;
+        results.append(renderResult(snapshot, finding, mode === "paste", comparison));
+      }
+      if (download) download.hidden = findings.length === 0;
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : "Try checking the product page again.";
     } finally {
-      button.disabled = source.disabled = ai.disabled = false;
+      button.disabled = source.disabled = false;
+      ai.disabled = source.value === "nuancedCoupon" && example?.checked === true;
+      if (example) example.disabled = false;
       if (pasted) pasted.disabled = false;
     }
   });
@@ -108,19 +158,29 @@ async function readActivePromotionPage(): Promise<AuditSnapshot> {
   throw new Error("The page did not return a promotion snapshot.");
 }
 
-function renderResult(snapshot: AuditSnapshot, finding: AuditResult, pasted: boolean): HTMLElement {
+function verdictLabel(finding: AuditResult, pasted: boolean): string {
+  return pasted && finding.status === "supported" ? "Stated in supplied text" : statusLabels[finding.status];
+}
+
+function renderResult(snapshot: AuditSnapshot, finding: AuditResult, pasted: boolean, comparison?: string): HTMLElement {
   const card = document.createElement("article");
   card.className = "content-panel audit-card";
   const label = document.createElement("p");
   label.className = "audit-verdict";
   label.dataset.status = finding.status;
-  label.textContent = pasted && finding.status === "supported" ? "Stated in supplied text" : statusLabels[finding.status];
+  label.textContent = verdictLabel(finding, pasted);
   const heading = document.createElement("h2");
   heading.textContent = snapshot.lines[finding.line]?.text ?? "";
   const reason = document.createElement("p");
   reason.textContent = pasted && finding.status === "supported"
     ? "The supplied text states this offer. Product and checkout terms were not checked." : finding.reason;
   card.append(label, heading, reason);
+  if (comparison) {
+    const summary = document.createElement("p");
+    summary.className = "audit-comparison";
+    summary.textContent = comparison;
+    card.append(summary);
+  }
   if (finding.terms?.length) {
     const terms = document.createElement("dl");
     terms.className = "audit-terms";

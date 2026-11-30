@@ -133,6 +133,15 @@ input:focus,textarea:focus,select:focus,button:focus-visible,a:focus-visible { o
   font-weight: 700;
 }
 
+.audit-comparison {
+  padding: 0.5rem 0.65rem;
+  background: var(--paper);
+}
+
+#audit-download {
+  margin-top: 0.85rem;
+}
+
 .audit-verdict[data-status="supported"] {
   color: #24583d;
 }

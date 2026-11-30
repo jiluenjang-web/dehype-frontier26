@@ -15,7 +15,7 @@ section.querySelector('[value="live"]')?.remove();
 section.querySelector('[value="paste"]')?.setAttribute("selected", "");
 section.querySelector("#audit-ai")?.closest("label")?.setAttribute("hidden", "");
 section.querySelector(".intro").textContent =
-  "Paste an offer or select a sample. This offline preview uses local checks; the full extension also supports your configured AI provider and live Temu pages.";
+  "Paste an offer or select a sample. Choose the coupon eligibility sample for an offline comparison with a simulated AI response.";
 
 const result = await build({
   configFile: false,

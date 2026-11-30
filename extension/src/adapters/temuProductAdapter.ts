@@ -1,5 +1,5 @@
 import type { ProductElement, ProductInfo } from "../shared/productInfo";
-import { cleanAuditText, MAX_AUDIT_LINES, type AuditLine, type AuditSnapshot } from "../shared/promotionAudit";
+import { cleanAuditText, MAX_AUDIT_LINES, standardShippingThreshold, type AuditLine, type AuditSnapshot } from "../shared/promotionAudit";
 import {
   DEHYPE_ELEMENT_ID,
   type NeutralizationAction,
@@ -190,7 +190,9 @@ function itemShippingWording(element: Element): string | undefined {
 
 function sellerShippingWording(element: Element): string | undefined {
   const label = (element.getAttribute("aria-label") ?? "").replace(/\s+/g, " ").trim();
-  return (SELLER_SHIPPING_BANNER.exec(label) ?? SELLER_SHIPPING_BANNER.exec(promotionText(element)))?.[1];
+  const text = promotionText(element);
+  return (SELLER_SHIPPING_BANNER.exec(label) ?? SELLER_SHIPPING_BANNER.exec(text))?.[1]
+    ?? [label, text].find((value) => standardShippingThreshold.test(value));
 }
 
 function variantPricePair(document: Document, selected: Element | undefined): AuditSnapshot["prices"] {
@@ -389,10 +391,11 @@ export class TemuProductAdapter implements ProductAdapter {
     ]);
     const lines: AuditLine[] = [];
     const seen = new Set<string>();
-    // The product banner can have an accessible name but no promotion test ID.
-    const offerControls = document.querySelectorAll('#rightContent :is(button, [role="button"], [aria-label])');
+    // A product shipping quote may be plain text with no promotion test ID.
+    const offerControls = document.querySelectorAll('#rightContent :is(button, [role="button"], [aria-label], p, span, div)');
     for (const control of offerControls) {
-      if (control.closest(`${OFFER_HIDDEN}, form`) || (document.defaultView && !control.getClientRects().length)) continue;
+      if (control.closest(`${OFFER_HIDDEN}, form, #goodsRecommend, [data-testid*="recommend" i]`) ||
+        (document.defaultView && !control.getClientRects().length)) continue;
       const quote = sellerShippingWording(control);
       if (quote && !seen.has(quote)) {
         seen.add(quote);
