@@ -1,4 +1,5 @@
 const CBC_URL = "https://cpx.cbc.gov.tw/api/OpenData/FTDOpenData_Day";
+const CBC_TABLE_URL = "https://www.cbc.gov.tw/tw/lp-645-1.html";
 const CACHE_DURATION_MS = 15 * 60 * 1000;
 const PUBLIC_HEADERS = { "Access-Control-Allow-Origin": "*" };
 let cachedQuote;
@@ -6,7 +7,9 @@ let pendingQuote;
 
 export function latestCbcRate(rows, now = new Date()) {
   if (!Array.isArray(rows)) throw new Error("Invalid CBC exchange-rate dataset.");
-  const today = new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeZone: "Asia/Taipei" }).format(now);
+  const dateParts = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Taipei" }).formatToParts(now);
+  const { year, month, day } = Object.fromEntries(dateParts.map(({ type, value }) => [type, value]));
+  const today = `${year}-${month}-${day}`;
   let latest;
   for (const row of rows) {
     const date = /^(\d{4})(\d{2})(\d{2})$/.exec(row?.["日期"] ?? "");
@@ -24,9 +27,18 @@ export function latestCbcRate(rows, now = new Date()) {
 }
 
 async function refreshQuote() {
-  const response = await fetch(CBC_URL, { signal: AbortSignal.timeout(7_000), redirect: "error" });
-  if (!response.ok) throw new Error("CBC exchange-rate request failed.");
-  const quote = latestCbcRate(await response.json());
+  let quote;
+  try {
+    const response = await fetch(CBC_URL, { signal: AbortSignal.timeout(5_000), redirect: "error" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    quote = latestCbcRate(await response.json());
+  } catch (error) {
+    console.warn("CBC JSON source unavailable:", error instanceof Error ? error.message : "Unknown error");
+    const response = await fetch(CBC_TABLE_URL, { signal: AbortSignal.timeout(5_000), redirect: "error" });
+    if (!response.ok) throw new Error(`CBC closing-rate table HTTP ${response.status}`);
+    const rows = [...(await response.text()).matchAll(/<td data-th="標題\(日期\)">\s*<span>(\d{4})\/(\d{2})\/(\d{2})<\/span>\s*<\/td>\s*<td data-th="NTD\/USD">\s*<span>(\d+(?:\.\d+)?)<\/span>\s*<\/td>/g)];
+    quote = latestCbcRate(rows.map(([, y, m, d, rate]) => ({ "日期": `${y}${m}${d}`, NTD_USD: rate })));
+  }
   cachedQuote = { quote, expires: Date.now() + CACHE_DURATION_MS };
   return quote;
 }
@@ -40,7 +52,8 @@ export default {
       const quote = cachedQuote?.expires > Date.now() ? cachedQuote.quote : await (pendingQuote ??= refreshQuote()
         .finally(() => { pendingQuote = undefined; }));
       return Response.json(quote, { headers: { ...PUBLIC_HEADERS, "Cache-Control": "public, max-age=0, s-maxage=900" } });
-    } catch {
+    } catch (error) {
+      console.warn("CBC closing rate unavailable:", error instanceof Error ? error.message : "Unknown error");
       return Response.json({ error: "Closing rate unavailable" }, { status: 503, headers: { ...PUBLIC_HEADERS, "Cache-Control": "no-store" } });
     }
   },
