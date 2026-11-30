@@ -1,6 +1,6 @@
 import { TemuProductAdapter } from "../adapters/temuProductAdapter.js";
 import {
-  AUDIT_AI_REQUEST, AUDIT_REQUEST, auditPromotions, isAuditSnapshot,
+  AUDIT_AI_REQUEST, AUDIT_REQUEST, COUPON_REVIEWER_SAMPLE, auditPromotions, isAuditSnapshot,
   parsePromotionCandidates, readPastedPromotion, type AuditResult, type AuditSnapshot, type AuditStatus,
 } from "../shared/promotionAudit.js";
 
@@ -9,7 +9,7 @@ const samplePages: Record<string, string> = {
   coupon: '<h1>Desk lamp</h1><p data-testid="selected-variant">Standard</p><p data-testid="coupon-banner">Save $10 with a coupon</p><p data-testid="coupon-terms">Coupon valid on selected variants only, orders over $50.</p>',
   discount: '<h1>Travel mug</h1><p data-testid="selected-variant">Blue · 350 mL</p><p data-testid="discount">52% off today</p>',
   verifiedDiscount: '<h1>Travel mug</h1><p data-testid="selected-variant" data-variant-id="blue">Blue · 350 mL</p><div data-variant-id="blue"><span data-testid="original-price">US$50.00</span> <span data-testid="current-price">US$24.00</span></div><p data-testid="discount">52% off today</p>',
-  nuancedCoupon: '<h1>Desk lamp</h1><p data-testid="selected-variant">Brass finish</p><p data-testid="coupon-banner">Redeem the coupon with the Brass finish, on baskets totaling $80 or more, for accounts placing their inaugural order.</p>',
+  nuancedCoupon: `<h1>Desk lamp</h1><p data-testid="selected-variant">Brass finish</p><p data-testid="coupon-banner">${COUPON_REVIEWER_SAMPLE}</p>`,
 };
 
 const termLabels = {
@@ -43,7 +43,14 @@ export function samplePromotionPage(name: string): AuditSnapshot {
   );
 }
 
-export function bindPromotionAudit(): void {
+type ReviewerComparison = {
+  method: string;
+  label: string;
+  pending: string;
+  load: () => Promise<unknown>;
+};
+
+export function bindPromotionAudit(reviewerComparison?: ReviewerComparison): void {
   const button = document.querySelector<HTMLButtonElement>("#audit-run");
   const source = document.querySelector<HTMLSelectElement>("#audit-source");
   const ai = document.querySelector<HTMLInputElement>("#audit-ai");
@@ -100,23 +107,29 @@ export function bindPromotionAudit(): void {
     try {
       const mode = source.value;
       const useExample = mode === "nuancedCoupon" && example?.checked === true;
+      if (useExample && reviewerComparison) status.textContent = reviewerComparison.pending;
       const sample = mode !== "live" && mode !== "paste";
       const snapshot = mode === "live" ? await readActivePromotionPage()
         : mode === "paste" ? readPastedPromotion(pasted?.value ?? "") : samplePromotionPage(mode);
       const hasClaims = snapshot.lines.some((row) => row.role === "claim");
-      const classifications = useExample ? parsePromotionCandidates(exampleResponse, snapshot.lines)
+      const classifications = useExample ? parsePromotionCandidates(
+        reviewerComparison ? await reviewerComparison.load().catch(() => null) : exampleResponse,
+        snapshot.lines,
+      )
         : useAi && hasClaims ? await classify(snapshot) : null;
       const findings = auditPromotions(snapshot.lines, classifications ?? [], snapshot.prices);
       const localFindings = classifications ? auditPromotions(snapshot.lines, [], snapshot.prices) : null;
       const context = [sample ? "Sample page" : null, snapshot.product, snapshot.variant].filter(Boolean).join(" · ");
-      const method = useExample ? "Example AI response (simulated, offline)"
+      const method = useExample && reviewerComparison
+        ? classifications ? reviewerComparison.method : "Qwen output unavailable or rejected. Checked with local rules"
+        : useExample ? "Example AI response (simulated, offline)"
         : classifications ? "AI-assisted offer analysis" : useAi && hasClaims
         ? "AI unavailable. Checked with local rules" : "Checked with local rules";
       status.textContent = `${context}. ${method}. ${findings.length ? "" : "No supported offer wording was found on this page."}`.trim();
       for (const finding of findings) {
         const local = localFindings?.find(({ line, kind }) => line === finding.line && kind === finding.kind);
         const comparison = localFindings
-          ? `Local: ${local ? verdictLabel(local, mode === "paste") : "Offer not identified"} · ${useExample ? "Example-assisted" : "AI-assisted"}: ${verdictLabel(finding, mode === "paste")}`
+          ? `Local: ${local ? verdictLabel(local, mode === "paste") : "Offer not identified"} · ${useExample ? reviewerComparison?.label ?? "Example-assisted" : "AI-assisted"}: ${verdictLabel(finding, mode === "paste")}`
           : undefined;
         results.append(renderResult(snapshot, finding, mode === "paste", comparison));
       }

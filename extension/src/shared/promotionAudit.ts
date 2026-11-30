@@ -4,6 +4,7 @@ export const AUDIT_REQUEST = "DEHYPE_GET_PROMOTION_SNAPSHOT";
 export const AUDIT_AI_REQUEST = "DEHYPE_CLASSIFY_PROMOTIONS";
 export const MAX_AUDIT_LINES = 18;
 export const MAX_AUDIT_LINE_LENGTH = 220;
+export const COUPON_REVIEWER_SAMPLE = "Redeem the coupon with the Brass finish, on baskets totaling $80 or more, for accounts placing their inaugural order.";
 
 export const promotionKinds = ["discount", "coupon", "shipping"] as const;
 export type PromotionKind = typeof promotionKinds[number];

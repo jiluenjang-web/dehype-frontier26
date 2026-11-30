@@ -12,13 +12,27 @@ Dehype helps online shoppers inspect Temu promotion conditions and compare the o
 
 ## Reviewer walkthrough
 
-1. Run `npm ci`, `npm run build` and `npm run build:reviewer` with Node.js 22.22.2 or later in the Node 22 series. Open `dist/reviewer.html` in Chrome.
-2. Select **Sample · Coupon eligibility wording**, enable the simulated AI response, and click **Check promotion**.
-3. The example input mentions a Brass finish, baskets totaling $80 or more, and accounts placing their inaugural order. The example response proposes those exact spans as variant, minimum spend and customer eligibility. The local result is **Insufficient evidence**. With the validated example response, the result is **Conditions apply**.
+1. Run `npm ci`, `npm run build` and `npm run build:reviewer -- docs/openbuild-qwen-sample.json` with Node.js 22.22.2 or later in the Node 22 series. Open `dist/reviewer.html` in Chrome.
+2. Select **Sample · Coupon eligibility wording**, enable the recorded Qwen response, and click **Check promotion**.
+3. The example input mentions a Brass finish, baskets totaling $80 or more, and accounts placing their inaugural order. The recorded real model response proposes exact spans for variant, minimum spend and customer eligibility. The local result is **Insufficient evidence**. With the validated recorded response, the result is **Conditions apply**.
 4. Click **Download report (.txt)** to save the visible findings and their analysis method. The export can include the product title, variant and supplied wording, so review it before sharing.
 5. For a live-model demonstration, load `dist/` as an unpacked Chrome extension and select OpenAI, Gemini or Claude with your own model and API key. Use the same sample with simulated mode disabled, opt in to send the offer phrase, and record the actual model name and observed output for Devpost.
 
-The offline response is hand-authored and labeled as simulated. A real provider can fail or give different results. Tests cover provider failure with local fallback, rejection of unsupported quotes, and the simulated example and its comparison. The extension cannot verify account eligibility, final checkout totals, or historic prices.
+The hosted reviewer replays the [recorded local response](openbuild-qwen-sample.json) for this fixed synthetic coupon. It makes no model call. The standalone build without the JSON argument retains the labeled hand-authored example. Tests cover failure with local fallback and rejection of unsupported quotes. The extension cannot verify account eligibility, final checkout totals, or historic prices.
+
+For a live run, build the default reviewer with `npm run build:reviewer` and run
+`node scripts/serve-live-reviewer.mjs /path/to/llama-server /path/to/qwen.gguf`.
+Open `http://127.0.0.1:18766/` and choose the on-device Qwen option. The local
+demo uses the shared prompt and validator, and sends only the built-in synthetic
+coupon to the loopback model. Use the Qwen2.5-1.5B-Instruct Q4_K_M weights
+described in [the evaluation notes](promotion-evaluation.md).
+
+The [38-second captured run](https://youtu.be/8PoRr2P4Q3k) used Qwen2.5-1.5B-Instruct Q4_K_M via llama.cpp,
+returned three accepted quotes, and changed the verdict from insufficient
+to conditional. An earlier local run missed the customer eligibility term.
+The Chrome recording shows the same coupon, local and Qwen verdicts, and the
+actual downloaded report. It does not exercise the live Temu content script
+or the extension's remote-provider APIs.
 
 A public Temu vacuum listing supplied a regression case for standard shipping with an order minimum. The sanitized test checks that the posted delivery fee is distinct from the minimum spend and verifies the comparison and text export using a simulated provider response.
 

@@ -3,13 +3,14 @@
 ## AI OpenBuild edition
 
 The OpenBuild edition adds a local-versus-AI verdict comparison and downloadable
-promotion reports. Open the bundled **Coupon eligibility wording** sample and
-enable the simulated response to try the comparison offline. The sample
-illustrates the validation flow with a fixed example response. A live run uses
-your configured provider after you opt in.
+promotion reports. The hosted reviewer can replay a recorded response from a
+real on-device Qwen run on the **Coupon eligibility wording** sample. See the
+submission notes for running the same sample with Qwen locally. The Chrome
+extension can also use your configured remote provider after you opt in.
 
 [Try the reviewer](https://dehype2-openbuild-demo.jiluen-jang.chatgpt.site/) ·
-[Watch the OpenBuild walkthrough](https://youtu.be/5ndT4jdzP1g)
+[Watch live Qwen inference (38 seconds)](https://youtu.be/8PoRr2P4Q3k) ·
+[Watch the full project walkthrough](https://youtu.be/bW91XzIA8k0)
 
 See [AI OpenBuild submission notes](docs/ai-openbuild-submission.md) for the
 original Dehype baseline, work reused from SLAY HACKS, and the OpenBuild changes.
@@ -194,7 +195,8 @@ npm run dev
 ## 作品展示
 
 - OpenBuild 試用頁：[Dehype2.0 Reviewer](https://dehype2-openbuild-demo.jiluen-jang.chatgpt.site/)
-- OpenBuild 評選影片：[AI OpenBuild Walkthrough](https://youtu.be/5ndT4jdzP1g)
+- OpenBuild 真實模型實錄：[Live Qwen Walkthrough](https://youtu.be/8PoRr2P4Q3k)
+- 完整作品影片（沿用 SLAY HACKS 畫面）：[Full Demo](https://youtu.be/bW91XzIA8k0)
 - 原版展示網站：[Dehype](https://ilsao.github.io/Dehype/)
 
 ## 限制與未來工作

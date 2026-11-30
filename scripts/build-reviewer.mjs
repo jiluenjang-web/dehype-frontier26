@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import process from "node:process";
 import { JSDOM } from "jsdom";
 import { build } from "vite";
 
@@ -14,8 +15,15 @@ section.querySelector(".back-button")?.remove();
 section.querySelector('[value="live"]')?.remove();
 section.querySelector('[value="paste"]')?.setAttribute("selected", "");
 section.querySelector("#audit-ai")?.closest("label")?.setAttribute("hidden", "");
-section.querySelector(".intro").textContent =
-  "Paste an offer or select a sample. Choose the coupon eligibility sample for an offline comparison with a simulated AI response.";
+const [recordingPath] = process.argv.slice(2);
+const recording = recordingPath ? JSON.parse(await readFile(recordingPath, "utf8")) : null;
+const intro = "Paste an offer or select a sample. Choose the coupon eligibility sample for an offline comparison with a simulated AI response.";
+section.querySelector(".intro").textContent = recording
+  ? "Paste an offer or select a sample. Replay a recorded response from a real local Qwen run on the bundled coupon. The hosted reviewer makes no model call."
+  : intro;
+const recordedScript = recording
+  ? `<script type="application/json" id="audit-recorded-response">${JSON.stringify(recording.raw).replace(/</g, "\\u003c")}</script>`
+  : "";
 
 const result = await build({
   configFile: false,
@@ -37,5 +45,5 @@ await writeFile("dist/reviewer.html", `<!doctype html>
   #audit-paste-note { margin-top:.45rem; color:var(--muted); }
 </style></head><body>
 <header class="review-header">Dehype</header><main class="review-shell">${section.outerHTML}</main>
-<script>${safeScript}</script></body></html>
+${recordedScript}<script>${safeScript}</script></body></html>
 `);

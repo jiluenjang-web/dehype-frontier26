@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "model": "Qwen2.5-1.5B-Instruct-Q4_K_M",
+  "source": "Redeem the coupon with the Brass finish, on baskets totaling $80 or more, for accounts placing their inaugural order.",
+  "raw": {
+    "version": 1,
+    "claims": [
+      {
+        "line": 0,
+        "kind": "coupon",
+        "terms": [
+          {
+            "field": "variant",
+            "quote": "Brass finish"
+          },
+          {
+            "field": "minimumSpend",
+            "quote": "baskets totaling $80 or more"
+          },
+          {
+            "field": "customerEligibility",
+            "quote": "accounts placing their inaugural order"
+          }
+        ]
+      }
+    ]
+  },
+  "accepted": [
+    {
+      "line": 0,
+      "kind": "coupon",
+      "terms": [
+        {
+          "field": "variant",
+          "quote": "Brass finish"
+        },
+        {
+          "field": "minimumSpend",
+          "quote": "baskets totaling $80 or more"
+        },
+        {
+          "field": "customerEligibility",
+          "quote": "accounts placing their inaugural order"
+        }
+      ]
+    }
+  ],
+  "localFindings": [
+    {
+      "line": 0,
+      "kind": "coupon",
+      "status": "insufficient",
+      "evidence": [],
+      "reason": "The product page does not establish which items, accounts, or orders qualify for this coupon."
+    }
+  ],
+  "modelFindings": [
+    {
+      "line": 0,
+      "kind": "coupon",
+      "terms": [
+        {
+          "field": "variant",
+          "quote": "Brass finish"
+        },
+        {
+          "field": "minimumSpend",
+          "quote": "baskets totaling $80 or more"
+        },
+        {
+          "field": "customerEligibility",
+          "quote": "accounts placing their inaugural order"
+        }
+      ],
+      "status": "conditional",
+      "evidence": [
+        "Brass finish",
+        "baskets totaling $80 or more",
+        "accounts placing their inaugural order"
+      ],
+      "reason": "The wording includes a limit or eligibility condition. Check it against your selection or cart."
+    }
+  ],
+  "elapsedMs": 1203
+}
