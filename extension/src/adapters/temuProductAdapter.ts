@@ -1,4 +1,5 @@
 import type { ProductElement, ProductInfo } from "../shared/productInfo";
+import { cleanAuditText, MAX_AUDIT_LINES, type AuditLine, type AuditSnapshot } from "../shared/promotionAudit";
 import {
   DEHYPE_ELEMENT_ID,
   type NeutralizationAction,
@@ -322,6 +323,41 @@ export class TemuProductAdapter implements ProductAdapter {
     } catch {
       return false;
     }
+  }
+
+  public extractPromotionSnapshot(document: Document, pageUrl: string): AuditSnapshot {
+    if (!this.isSupportedPage(pageUrl)) throw new Error("Open a Temu product page to check its offer.");
+    const variant = findFirst(document, [
+      '[data-testid*="variant" i] [aria-checked="true"]',
+      '[data-testid*="variant" i] [aria-selected="true"]',
+      '[data-testid="selected-variant"]',
+    ]);
+    const lines: AuditLine[] = [];
+    const seen = new Set<string>();
+    const selectors = {
+      detail: '[data-testid*="coupon-terms" i], [data-testid*="promotion-terms" i], [data-testid*="discount-terms" i], [data-testid*="shipping" i], [data-testid*="delivery" i]',
+      claim: `${SELECTORS.discount.join(",")}, [data-testid*="coupon" i], [data-testid*="promo" i], [data-testid*="free-shipping" i], #mainStickyBenefitBar, [data-dehype-promotion-container]`,
+    };
+    for (const role of ["detail", "claim"] as const) {
+      for (const element of document.querySelectorAll(selectors[role])) {
+        if (lines.length >= (role === "detail" ? 8 : MAX_AUDIT_LINES)) break;
+        if (element.closest('[hidden], [aria-hidden="true"], form') ||
+          (role === "detail" && element.matches('[data-testid*="free-shipping" i]')) ||
+          element.querySelector("input, textarea, select, form") ||
+          (role === "claim" && (element.matches(selectors.detail) && !element.matches('[data-testid*="free-shipping" i]') ||
+            element.querySelector(selectors.detail)))) continue;
+        const raw = textValue(element);
+        if (!raw || raw.length > 220 || seen.has(raw)) continue;
+        seen.add(raw);
+        lines.push({ role, text: cleanAuditText(raw) });
+      }
+    }
+    const variantName = variant ? cleanAuditText(textValue(variant)) : "";
+    return {
+      product: cleanAuditText(findFirst(document, SELECTORS.name)?.textContent ?? document.title) || "Temu product",
+      ...(variantName && { variant: variantName }),
+      lines,
+    };
   }
 
   public extractProductInfo(document: Document, pageUrl: string): ProductInfo {

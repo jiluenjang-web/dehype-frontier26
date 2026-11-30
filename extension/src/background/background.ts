@@ -1,7 +1,8 @@
 import { runNeutralizeWorkflow } from "./neutralizeWorkflow.js";
 import { runNeedMatchWorkflow } from "./needMatchWorkflow.js";
-import type { ProviderFetch } from "./aiProvider.js";
-import { getAiSettingsStatus } from "../shared/aiSettings.js";
+import { classifyPromotionWording, type ProviderFetch } from "./aiProvider.js";
+import { getAiSettingsStatus, loadAiSettings } from "../shared/aiSettings.js";
+import { AUDIT_AI_REQUEST, cleanAuditText, isAuditLines } from "../shared/promotionAudit.js";
 import {
   appendDecisionEvent,
   endDecisionSession,
@@ -41,6 +42,18 @@ if (typeof chrome !== "undefined" && chrome.sidePanel?.setPanelBehavior) {
 
 if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (isRecord(message) && message.type === AUDIT_AI_REQUEST && isAuditLines(message.lines)) {
+      if (sender.url?.split("#")[0] !== chrome.runtime.getURL("src/sidepanel/index.html") ||
+        message.consent !== true) return false;
+      const lines = message.lines.map((row) => ({ ...row, text: cleanAuditText(row.text) }));
+      void loadAiSettings(chrome.storage.local).then(async (settings) => {
+        if (settings.state !== "remote") throw new Error("Connect an AI provider in settings.");
+        return classifyPromotionWording(settings, lines, (input, init) =>
+          fetch(input, { ...init, signal: AbortSignal.timeout(12_000) }));
+      }).then((claims) => sendResponse({ version: 1, claims }))
+        .catch(() => sendResponse(null));
+      return true;
+    }
     if (isRecord(message) && message.type === "getStatus") {
       void getAiSettingsStatus(chrome.storage.local).then(sendResponse);
       return true;

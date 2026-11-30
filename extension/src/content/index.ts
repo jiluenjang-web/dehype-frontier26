@@ -1,4 +1,5 @@
 import { TemuProductAdapter } from "../adapters/temuProductAdapter";
+import { AUDIT_REQUEST, type AuditSnapshot } from "../shared/promotionAudit";
 import { TemuSearchAdapter } from "../adapters/temuSearchAdapter";
 import {
   applyInlineRebuild,
@@ -56,6 +57,7 @@ interface WaitOptions {
 }
 
 type ContentResponse =
+  | { type: typeof AUDIT_REQUEST; snapshot: AuditSnapshot | null; message?: string }
   | RebuildCurrentProductResponse
   | RestoreCurrentProductResponse
   | GetPageStateResponse
@@ -239,6 +241,15 @@ export function handleContentMessage(
   message: unknown,
   sendResponse: (response: ContentResponse) => void,
 ): boolean {
+  if (typeof message === "object" && message !== null && "type" in message && message.type === AUDIT_REQUEST) {
+    try {
+      if (activeRebuild?.targetsAreConnected()) throw new Error("Restore the original page before checking promotion wording.");
+      sendResponse({ type: AUDIT_REQUEST, snapshot: productAdapter.extractPromotionSnapshot(document, window.location.href) });
+    } catch (error) {
+      sendResponse({ type: AUDIT_REQUEST, snapshot: null, message: error instanceof Error ? error.message : "Unable to read page offers." });
+    }
+    return false;
+  }
   if (!isContentScriptRequest(message)) return false;
 
   if (message.type === "DEHYPE_GET_PAGE_STATE") {

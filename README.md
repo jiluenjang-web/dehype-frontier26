@@ -1,5 +1,40 @@
 # Dehype
 
+## SLAY HACKS entry · Promotion check
+
+Dehype helps online shoppers understand what a Temu promotion actually says about
+the item they selected. The new Promotion check reads a bounded set of offer
+phrases and product-page terms, then shows which wording the page supports,
+which offers have conditions, and which claims lack sufficient evidence.
+
+This entry builds on the MIT-licensed Dehype project, baseline
+[`10cec2f`](https://github.com/ilsao/Dehype/commit/10cec2fe402eac25027ee9dd1224d6e57294c066).
+Neutralize, User Need, price comparison, and Decision Replay are baseline
+features. This entry adds the promotion snapshot, evidence checks, optional AI
+classification, side panel, and bundled demo cases. Original project credits
+and license are retained below.
+
+### Run the demo
+
+1. Install Node.js 22 (22.13 or later), run `npm ci` and `npm run build`.
+2. In Chrome, open `chrome://extensions`, enable Developer mode, and use **Load
+   unpacked** to load `dist/`. Open Dehype and select **Promotion check**.
+3. Choose each bundled sample and press **Check promotion**. The tote has
+   item-specific shipping evidence, the lamp coupon lists eligibility and a
+   minimum order, and the mug discount lacks a verifiable reference price.
+4. For live pages, refresh a supported Temu product page, leave its original
+   view visible, and select **Current Temu product page**. The extension reads
+   the current DOM on each run.
+5. To demonstrate AI-assisted classification, connect a provider in AI settings
+   and opt in on the Promotion check screen before running a case. The provider
+   receives only extracted offer phrases and numbered references. The extension
+   validates the response and uses local evidence rules for final statuses.
+   Local samples and checks work without credentials or a network connection.
+
+This tool reports the current page’s wording. It cannot see account-specific
+eligibility, checkout totals, or historical prices. Sample pages are synthetic.
+See the [Devpost checklist](docs/slay-hacks-submission.md) for the demo script.
+
 ## 問題與目標
 
 如今的網購頁面充斥著促銷、倒數等煽動性文案，誘導消費者做出非理性的購買決策。現有解方多在抑制使用者的衝動，而我們旨在弱化網頁施加的暗示。

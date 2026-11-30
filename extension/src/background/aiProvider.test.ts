@@ -7,6 +7,7 @@ import {
 } from "../shared/aiSettings.js";
 import {
   analyzeNeedMatch,
+  classifyPromotionWording,
   neutralizeProductValues,
   parseNeedMatchResult,
   parseNeutralizedValues,
@@ -59,6 +60,18 @@ function providerResponse(data: unknown, ok = true) {
 }
 
 describe("AI provider requests", () => {
+  it("sends only promotion phrases and returns validated source references", async () => {
+    const fetchImpl = vi.fn<ProviderFetch>(async () => providerResponse({
+      output_text: '{"version":1,"claims":[{"line":1,"kind":"coupon"}]}',
+    }));
+    await expect(classifyPromotionWording(remoteSettings("openai", "gpt-test", "key-o"), [
+      { role: "detail", text: "Local details must stay on-device" },
+      { role: "claim", text: "Use the promotion at checkout" },
+    ], fetchImpl)).resolves.toEqual([{ line: 1, kind: "coupon" }]);
+    const body = fetchImpl.mock.calls[0]?.[1].body as string;
+    expect(body).toContain("Use the promotion at checkout");
+    expect(body).not.toContain("Local details must stay on-device");
+  });
   it("uses the selected OpenAI model and key", async () => {
     const fetchImpl = vi.fn<ProviderFetch>(async () =>
       providerResponse({

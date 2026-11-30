@@ -37,7 +37,10 @@ import {
   type UserNeedFormValues,
 } from "./userNeed.js";
 
-type ViewName = "home" | "needs" | "prices" | "settings";
+import { bindPromotionAudit } from "./promotionAudit.js";
+
+type ViewName = "home" | "needs" | "prices" | "settings" | "audit";
+bindPromotionAudit();
 type StatusState = "neutral" | "success" | "error";
 
 const form = requiredElement<HTMLFormElement>("#user-need-form");
@@ -663,7 +666,7 @@ function isSupportedTemuProductUrl(value: string): boolean {
 }
 
 function isViewName(value: string | undefined): value is ViewName {
-  return value === "home" || value === "needs" || value === "prices" || value === "settings";
+  return value === "home" || value === "needs" || value === "prices" || value === "settings" || value === "audit";
 }
 
 function initialView(): ViewName {

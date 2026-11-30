@@ -1,0 +1,111 @@
+import { TemuProductAdapter } from "../adapters/temuProductAdapter.js";
+import {
+  AUDIT_AI_REQUEST, AUDIT_REQUEST, auditPromotions, isAuditSnapshot,
+  parsePromotionCandidates, type AuditResult, type AuditSnapshot, type AuditStatus,
+} from "../shared/promotionAudit.js";
+
+const samplePages: Record<string, string> = {
+  shipping: '<h1>Canvas tote</h1><p data-testid="free-shipping-banner">Free shipping</p><p data-testid="shipping-details">Free shipping for this item</p>',
+  coupon: '<h1>Desk lamp</h1><p data-testid="selected-variant">Standard</p><p data-testid="coupon-banner">Save $10 with a coupon</p><p data-testid="coupon-terms">Coupon valid on selected variants only, orders over $50.</p>',
+  discount: '<h1>Travel mug</h1><p data-testid="selected-variant">Blue · 350 mL</p><p data-testid="discount">52% off today</p>',
+};
+
+const statusLabels: Record<AuditStatus, string> = {
+  supported: "Supported by page",
+  conditional: "Conditions apply",
+  insufficient: "Insufficient evidence",
+};
+
+export function samplePromotionPage(name: string): AuditSnapshot {
+  const html = Object.hasOwn(samplePages, name) ? samplePages[name] : undefined;
+  if (!html) throw new Error("Choose a sample page.");
+  return new TemuProductAdapter().extractPromotionSnapshot(
+    new DOMParser().parseFromString(html, "text/html"),
+    "https://www.temu.com/sample-g-1.html",
+  );
+}
+
+export function bindPromotionAudit(): void {
+  const button = document.querySelector<HTMLButtonElement>("#audit-run");
+  const source = document.querySelector<HTMLSelectElement>("#audit-source");
+  const ai = document.querySelector<HTMLInputElement>("#audit-ai");
+  const status = document.querySelector("#audit-status");
+  const results = document.querySelector("#audit-results");
+  if (!button || !source || !ai || !status || !results) return;
+
+  button.addEventListener("click", async () => {
+    button.disabled = source.disabled = ai.disabled = true;
+    results.replaceChildren();
+    status.textContent = "Reading promotion wording…";
+    const useAi = ai.checked;
+    ai.checked = false;
+    try {
+      const sample = source.value !== "live";
+      const snapshot = sample ? samplePromotionPage(source.value) : await readActivePromotionPage();
+      const hasClaims = snapshot.lines.some((row) => row.role === "claim");
+      const classifications = useAi && hasClaims ? await classify(snapshot) : null;
+      const findings = auditPromotions(snapshot.lines, classifications ?? []);
+      const context = [sample ? "Sample page" : null, snapshot.product, snapshot.variant].filter(Boolean).join(" · ");
+      const method = classifications ? "AI-assisted classification" : useAi && hasClaims
+        ? "AI unavailable. Checked with local rules" : "Checked with local rules";
+      status.textContent = `${context}. ${method}. ${findings.length ? "" : "No supported offer wording was found on this page."}`.trim();
+      for (const finding of findings) results.append(renderResult(snapshot, finding));
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : "Try checking the product page again.";
+    } finally {
+      button.disabled = source.disabled = ai.disabled = false;
+    }
+  });
+}
+
+async function classify(snapshot: AuditSnapshot) {
+  try {
+    const lines = snapshot.lines.map((row) => row.role === "claim" ? row : { ...row, text: "[local only]" });
+    const response: unknown = await chrome.runtime.sendMessage({ type: AUDIT_AI_REQUEST, consent: true, lines });
+    return parsePromotionCandidates(response, snapshot.lines);
+  } catch {
+    return null;
+  }
+}
+
+async function readActivePromotionPage(): Promise<AuditSnapshot> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id === undefined) throw new Error("Open a Temu product page or select a sample.");
+  let response: unknown;
+  try {
+    response = await chrome.tabs.sendMessage(tab.id, { type: AUDIT_REQUEST });
+  } catch {
+    throw new Error("Open a Temu product page or refresh it after installing Dehype.");
+  }
+  if (typeof response === "object" && response !== null && "type" in response && response.type === AUDIT_REQUEST) {
+    if ("snapshot" in response && isAuditSnapshot(response.snapshot)) return response.snapshot;
+    if ("message" in response && typeof response.message === "string") throw new Error(response.message);
+  }
+  throw new Error("The page did not return a promotion snapshot.");
+}
+
+function renderResult(snapshot: AuditSnapshot, finding: AuditResult): HTMLElement {
+  const card = document.createElement("article");
+  card.className = "content-panel audit-card";
+  const label = document.createElement("p");
+  label.className = "audit-verdict";
+  label.dataset.status = finding.status;
+  label.textContent = statusLabels[finding.status];
+  const heading = document.createElement("h2");
+  heading.textContent = snapshot.lines[finding.line]?.text ?? "";
+  const reason = document.createElement("p");
+  reason.textContent = finding.reason;
+  card.append(label, heading, reason);
+  if (finding.evidence.length) {
+    const caption = document.createElement("h3");
+    caption.textContent = "Page evidence";
+    const evidence = document.createElement("ul");
+    for (const quote of finding.evidence) {
+      const item = document.createElement("li");
+      item.textContent = quote;
+      evidence.append(item);
+    }
+    card.append(caption, evidence);
+  }
+  return card;
+}

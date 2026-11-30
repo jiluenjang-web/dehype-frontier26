@@ -72,7 +72,8 @@ describe("Dehype side panel", () => {
     expect(button("#neutralize-button").textContent).toBe("Neutralize this page");
     expect(button("#neutralize-button").hidden).toBe(false);
     expect(button("#ai-setup-notice").hidden).toBe(false);
-    expect(document.querySelectorAll(".feature-link")).toHaveLength(3);
+    expect(document.querySelectorAll(".feature-link")).toHaveLength(4);
+    expect(button('[data-view-target="audit"]').textContent).toContain("Promotion check");
   });
 
   it("restores the Neutralize button state from the active product page", async () => {

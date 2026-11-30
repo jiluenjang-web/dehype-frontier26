@@ -24,12 +24,34 @@
         </article>
         <div class="section-heading"><span>Decision tools</span><span>Open a page</span></div>
         <nav class="feature-list" aria-label="Decision tools">
+          <button class="feature-link" type="button" data-view-target="audit"><span class="feature-number">✓</span><span><strong>Promotion check</strong><small>See the terms behind a shopping offer</small></span><span aria-hidden="true">→</span></button>
           <button class="feature-link" type="button" data-view-target="needs"><span class="feature-number">01</span><span><strong>User Need</strong><small>Budget, requirements and preferences</small></span><span aria-hidden="true">→</span></button>
           <button id="compare-prices-button" class="feature-link" type="button"><span class="feature-number feature-yellow">02</span><span><strong>Price Comparing</strong><small>Price distribution and market range</small></span><span aria-hidden="true">→</span></button>
           <a class="feature-link" href="./decisionReplay.html"><span class="feature-number feature-purple">03</span><span><strong>Analysis</strong><small>Decision replay and AI reflection</small></span><span aria-hidden="true">→</span></a>
         </nav>
         <button id="ai-setup-notice" class="ai-setup-notice" type="button" data-view-target="settings" hidden><span class="notice-dot" aria-hidden="true"></span><span><strong>Connect an AI provider</strong><small>Enable Need Match and Analysis</small></span><span aria-hidden="true">→</span></button>
         <button id="settings-link" class="settings-link" type="button" data-view-target="settings"><span>AI settings</span><span id="settings-summary">Not configured →</span></button>
+      </section>
+
+      <section class="view" data-view="audit" hidden>
+        <header class="page-header">
+          <button class="back-button" type="button" data-view-target="home">← Back</button>
+          <h1>Check a <em>promotion</em></h1>
+          <p class="intro">Compare offer wording with the details on the current Temu product page.</p>
+        </header>
+        <div class="content-panel audit-controls">
+          <label for="audit-source">Page to check</label>
+          <select id="audit-source">
+            <option value="live">Current Temu product page</option>
+            <option value="shipping">Sample · Item-specific free shipping</option>
+            <option value="coupon">Sample · Coupon with limits</option>
+            <option value="discount">Sample · Discount with missing terms</option>
+          </select>
+          <label class="consent-row"><input id="audit-ai" type="checkbox"><span>Send only promotion phrases to my configured AI provider to identify offer types.</span></label>
+          <button id="audit-run" class="primary-button full-button" type="button">Check promotion</button>
+        </div>
+        <p id="audit-status" class="intro" role="status" aria-live="polite"></p>
+        <div id="audit-results" class="audit-results"></div>
       </section>
 
       <section id="needs-view" class="view" data-view="needs" hidden>
