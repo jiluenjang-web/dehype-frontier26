@@ -25,3 +25,27 @@ it("shows item specifics when eBay has no readable description and removes them 
     vi.unstubAllGlobals();
   }
 });
+
+it("removes the eBay discount and live countdown without hiding the item price, controls or facts", async () => {
+  document.body.innerHTML = `<main><div class="x-item-title"><h1>Bottle</h1></div>
+    <div id="RightSummaryPanel">
+      <div class="x-price-primary">US $113.50</div>
+      <div><s>US $227.00</s> <span id="discount">(50% off)</span></div>
+      <div id="countdown"><span>Sale ends in:</span><span> 05h 20m 33s</span></div>
+      <button id="binBtn_btn_1">Buy It Now</button><button id="atcBtn_btn_1">Add to cart</button>
+    </div>
+    <div class="d-item-description"><p>Made of steel.</p></div>
+  </main>`;
+  const original = document.querySelector("main")?.outerHTML;
+  try {
+    expect(await rebuildCurrentProduct()).toMatchObject({ type: "DEHYPE_REBUILD_CURRENT_PRODUCT_RESULT" });
+    expect(document.querySelector("#discount")?.hasAttribute("data-dehype-suppressed")).toBe(true);
+    expect(document.querySelector("#countdown")?.hasAttribute("data-dehype-suppressed")).toBe(true);
+    for (const selector of [".x-price-primary", "#binBtn_btn_1", "#atcBtn_btn_1", ".d-item-description"]) {
+      expect(document.querySelector(selector)?.closest("[data-dehype-suppressed]")).toBeNull();
+    }
+  } finally {
+    restoreCurrentProduct();
+  }
+  expect(document.querySelector("main")?.outerHTML).toBe(original);
+});

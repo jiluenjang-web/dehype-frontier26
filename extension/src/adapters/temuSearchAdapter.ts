@@ -1,3 +1,4 @@
+import { temuLocalePrefix } from "../shared/temuUrl";
 import type { ComparableProduct } from "../shared/priceComparison";
 import { parsePrice } from "../shared/priceComparison";
 
@@ -18,8 +19,7 @@ export class TemuSearchAdapter {
 
   public buildSearchUrl(keyword: string, currentUrl: string): string {
     const current = new URL(currentUrl);
-    const locale = /^\/([a-z]{2}(?:-[a-z]{2})?)\//i.exec(current.pathname)?.[1];
-    const pathname = locale ? `/${locale}/search_result.html` : "/search_result.html";
+    const pathname = `${temuLocalePrefix(current.pathname)}/search_result.html`;
     const searchUrl = new URL(pathname, current.origin);
     searchUrl.searchParams.set("search_key", keyword);
     searchUrl.searchParams.set("search_method", "user");
@@ -55,12 +55,16 @@ function findProductCard(link: HTMLAnchorElement): HTMLElement {
   const semanticCard = link.closest<HTMLElement>(
     "li, article, [data-testid*='goods' i], [data-testid*='product' i]",
   );
-  if (semanticCard) return semanticCard;
+  if (semanticCard && findPrice(semanticCard.textContent ?? "") &&
+    [...semanticCard.querySelectorAll<HTMLAnchorElement>(PRODUCT_LINK_SELECTOR)].every((item) => item.href === link.href)) {
+    return semanticCard;
+  }
 
-  let current: HTMLElement | null = link.parentElement;
-  for (let depth = 0; current && depth < 6; depth += 1) {
+  let current: HTMLElement | null = link;
+  for (let depth = 0; current && depth < 7; depth += 1) {
     const text = current.textContent?.replace(/\s+/g, " ").trim() ?? "";
-    if (text.length <= 500 && current.querySelector("img")) return current;
+    if (text.length > 650 || [...current.querySelectorAll<HTMLAnchorElement>(PRODUCT_LINK_SELECTOR)].some((item) => item.href !== link.href)) break;
+    if (findPrice(text)) return current;
     current = current.parentElement;
   }
   return link;

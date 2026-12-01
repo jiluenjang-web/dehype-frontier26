@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createTaiwanReplayAdapter } from "./taiwanReplayAdapter";
 import { readPromotionPage } from "./promotionPageAdapters";
 import { isAuditSnapshot } from "../shared/promotionAudit";
 import { evaluateOffer } from "../shared/structuredOffers";
@@ -13,6 +14,11 @@ describe("promotion page routing", () => {
       product: "Tote",
       lines: [{ role: "claim", text: "Save $10 with a coupon" }],
     });
+  });
+
+  it("does not record a Shopee title displayed before its product briefing loads", () => {
+    const page = parse("<main><h1>待載入的吸管</h1><p>看起來您尚未登入。請登入以繼續。</p></main>");
+    expect(() => createTaiwanReplayAdapter("shopee").extractProductInfo(page, shopeeUrl)).toThrow("fully loaded");
   });
 
   it.each([shopeeUrl, "https://www.shopee.tw/環保杯-i.123.456?sp_atk=test"])(
@@ -176,6 +182,22 @@ describe("promotion page routing", () => {
     });
     expect(snapshot.preview?.offers?.[2]?.benefit).toBeUndefined();
     expect(snapshot.variant).toBeUndefined();
+  });
+
+  it("records the marked momo desktop variant and ignores other spec buttons", () => {
+    const page = parse(`<main><div>
+      <div data-testid="goods-info"><h1 data-testid="goods-name-content">保溫瓶</h1></div>
+      <div data-testid="price-primary-row"><span class="font-price">899</span></div>
+      <button data-testid="spec-button-LPL(丁香嫩紫)">LPL(丁香嫩紫)
+        <i style="background-image: url(https://image.momoshop.com.tw/ecm/img/cmm/prdSelect.png)"></i>
+      </button>
+      <button data-testid="spec-button-LPK(珊瑚柔粉)">LPK(珊瑚柔粉)</button>
+    </div></main>`);
+    const replay = createTaiwanReplayAdapter("momo");
+    const url = "https://www.momoshop.com.tw/product/8881689";
+    expect(replay.extractProductInfo(page, url)).toMatchObject({ selectedVariant: "LPL(丁香嫩紫)", currentPrice: { value: "NT$899" } });
+    page.querySelector('[data-testid^="spec-button-LPK"]')!.append(page.querySelector("i")!);
+    expect(replay.extractProductInfo(page, url).selectedVariant).toBe("LPK(珊瑚柔粉)");
   });
 
   it("reads momo's current desktop product route and distinguishes an explicit exclusion from a card reward", () => {

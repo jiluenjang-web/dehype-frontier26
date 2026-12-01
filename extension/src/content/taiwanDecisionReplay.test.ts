@@ -53,6 +53,27 @@ describe("Taiwan Decision Replay", () => {
     }
   });
 
+  it("corrects the same Shopee variant event when the site updates its price later", () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    document.body.innerHTML = `<section class="product-briefing"><h1>替換吸嘴</h1>
+      <span class="pyzxvq">$40</span><button class="selection-box-selected">K2款吸嘴1入</button></section>`;
+    const events: DecisionEvent[] = [];
+    const recorder = new DecisionReplayRecorder({ document, adapter: createTaiwanReplayAdapter("shopee"),
+      now: () => 1000, sendEvent: (event) => events.push(event) });
+    try {
+      recorder.start();
+      document.querySelector("button")!.textContent = "硬PP吸管";
+      recorder.refresh();
+      document.querySelector(".pyzxvq")!.textContent = "$10";
+      recorder.refresh();
+      expect(events[2]).toMatchObject({ id: events[1]?.id, action: "VARIANT_CHANGE",
+        product: { selectedVariant: "硬PP吸管", currentPrice: "NT$10" } });
+    } finally {
+      recorder.stop();
+      visibility.mockRestore();
+    }
+  });
+
   it("recognizes explicit retail buttons and ignores navigation and disabled controls", () => {
     document.body.innerHTML = `<a id="cart-nav">購物車</a><button id="add" aria-label="加入購物車"><span>+</span></button>
       <button id="buy" data-regression="product_button_buyNow">→</button><button id="disabled" disabled>直接購買</button>

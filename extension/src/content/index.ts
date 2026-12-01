@@ -1,3 +1,4 @@
+import { temuLocalePrefix } from "../shared/temuUrl";
 import { isSupportedRetailOrigin, readPromotionPage, productPageRetailer, temuProductAdapter as productAdapter } from "../adapters/promotionPageAdapters";
 import { findTaiwanNeutralRoot, findTaiwanNeutralizationTargets, readTaiwanProductCopy, usableTaiwanRewrite } from "../adapters/taiwanNeutralization";
 import { isUsRetailer, type Retailer } from "../shared/retailers";
@@ -565,9 +566,7 @@ function compareTaiwanPage(pageUrl: string): PriceComparisonResult | PriceCompar
 
 export async function searchTemu(keyword: string): Promise<unknown> {
   const pageUrl = new URL(window.location.href);
-  const localePrefix = /^\/(?:[a-z]{2}(?:-[a-z]{2})?)\//i.test(pageUrl.pathname)
-    ? pageUrl.pathname.split("/").slice(0, 2).join("/")
-    : "";
+  const localePrefix = temuLocalePrefix(pageUrl.pathname);
   const pageSn = pageUrl.pathname.includes("search_result") ? 10009 : 10032;
   const response = await fetch(
     `${pageUrl.origin}${localePrefix}/api/poppy/v2/search_activation?scene=search_activation`,
@@ -605,6 +604,7 @@ export async function searchTemu(keyword: string): Promise<unknown> {
 }
 
 async function compareCurrentProduct(): Promise<ContentResponse> {
+  if (searchAdapter.isSearchPage(window.location.href)) return readDomSearchComparison();
   try {
     const productInfo = await waitForCurrentProduct(document);
     if (!productInfo) throw new Error("No supported Temu product was found on this page.");
@@ -665,34 +665,30 @@ function beginDomSearch(productInfo: ProductInfo, keyword: string): void {
 }
 
 async function resumeDomSearch(): Promise<void> {
-  if (!searchAdapter.isSearchPage(window.location.href)) return;
-  const rawState = sessionStorage.getItem(SEARCH_STATE_KEY);
-  if (!rawState) return;
-  let state: { originalUrl: string; productName: string; keyword: string };
+  if (!searchAdapter.isSearchPage(window.location.href) || !sessionStorage.getItem(SEARCH_STATE_KEY)) return;
+  await chrome.runtime.sendMessage(await readDomSearchComparison()).catch(() => undefined);
+}
+
+async function readDomSearchComparison(): Promise<PriceComparisonResult | PriceComparisonErrorResponse> {
+  let state: { originalUrl?: string; productName?: string; keyword?: string } = {};
   try {
-    state = JSON.parse(rawState) as typeof state;
+    state = JSON.parse(sessionStorage.getItem(SEARCH_STATE_KEY) ?? "{}") as typeof state;
   } catch {
     sessionStorage.removeItem(SEARCH_STATE_KEY);
-    return;
   }
+  const keyword = state.keyword ?? new URL(window.location.href).searchParams.get("search_key") ?? "Temu";
   const products = await waitForSearchProducts();
-  const selectedProducts = selectRandomProducts(products);
+  const currentProductId = /-g-(\d+)\.html/i.exec(state.originalUrl ?? "")?.[1];
+  const selectedProducts = selectRandomProducts(products.filter(({ productId }) => !currentProductId || productId !== currentProductId));
   const summary = summarizePrices(selectedProducts.map(({ price }) => price));
-  if (!summary) {
-    chrome.runtime.sendMessage({
-      type: "DEHYPE_PRICE_COMPARISON_ERROR",
-      message: "Temu search page loaded, but no products with readable prices were found.",
-    });
-    return;
-  }
-  chrome.runtime.sendMessage({
-    type: "DEHYPE_PRICE_COMPARISON_RESULT",
-    source: "dom",
-    productName: state.productName,
-    searchKeyword: state.keyword,
-    products: selectedProducts,
-    ...summary,
-  });
+  if (!summary) return {
+    type: "DEHYPE_PRICE_COMPARISON_ERROR",
+    message: "Temu search page loaded, but no other products with readable prices were found.",
+  };
+  return {
+    type: "DEHYPE_PRICE_COMPARISON_RESULT", source: "dom",
+    productName: state.productName ?? keyword, searchKeyword: keyword, products: selectedProducts, ...summary,
+  };
 }
 
 function waitForSearchProducts(): Promise<ComparableProduct[]> {

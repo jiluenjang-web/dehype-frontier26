@@ -16,6 +16,7 @@ import {
 type ReplayAdapter = Pick<ProductAdapter, "isSupportedPage" | "findNeutralizationTargets"> & {
   extractProductInfo(document: Document, url: string): ProductInfo & { selectedVariant?: string };
   isLinkSourcePage?(url: string): boolean;
+  isProductReadyForReplay?(document: Document, product: ProductInfo): boolean;
   findInteractionRoot?(document: Document): HTMLElement | undefined;
 };
 
@@ -148,6 +149,7 @@ export class DecisionReplayRecorder {
     } catch {
       return;
     }
+    if (this.adapter.isProductReadyForReplay?.(this.document, productInfo) === false) return;
     const snapshot = productSnapshotFromInfo(
       url,
       productInfo,
@@ -184,8 +186,9 @@ export class DecisionReplayRecorder {
         this.activeView.variantEvent = event;
         this.amazonVariantInteractionUntil = 0;
         this.emit(event);
-      } else if (snapshot.retailer === "amazon" && snapshot.currentPrice && snapshot.currentPrice !== previous.currentPrice) {
-        this.updateAmazonReplayPrice(this.activeView, snapshot);
+      } else if ((snapshot.retailer === "amazon" || snapshot.retailer === "shopee") &&
+        snapshot.currentPrice && snapshot.currentPrice !== previous.currentPrice) {
+        this.updateReplayPrice(this.activeView, snapshot);
       }
       this.activeView.snapshot = snapshot;
       this.currentUrl = url;
@@ -243,8 +246,8 @@ export class DecisionReplayRecorder {
     this.activeView = undefined;
   }
 
-  private updateAmazonReplayPrice(activeView: ActiveView, snapshot: ActiveView["snapshot"]): void {
-    // Amazon can update the selected option before replacing its displayed price.
+  private updateReplayPrice(activeView: ActiveView, snapshot: ActiveView["snapshot"]): void {
+    // These stores can update the selected option before replacing its displayed price.
     const event = activeView.variantEvent ?? activeView.event;
     if (event.product?.selectedVariant !== snapshot.selectedVariant) return;
     const updated = { ...event, product: { ...snapshot, viewedAt: event.timestamp } };

@@ -1,3 +1,4 @@
+import { isSupportedTemuProductUrl } from "../shared/temuUrl.js";
 import {
   AI_REMOTE_CONSENT_VERSION,
   AI_SETTINGS_VERSION,
@@ -116,6 +117,7 @@ let pageStateRevision = 0;
 let priceComparisonRevision = 0;
 let savedNeed = emptyUserNeed();
 let priceComparisonTabId: number | undefined;
+let priceComparisonWindowId: number | undefined;
 let priceSearchAbort: AbortController | undefined;
 let priceComparisonSupported = false;
 let currentView: ViewName = "home";
@@ -232,7 +234,8 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 });
 
-chrome.tabs.onActivated?.addListener(({ tabId }) => {
+chrome.tabs.onActivated?.addListener(({ tabId, windowId }) => {
+  if (currentView === "prices" && priceComparisonWindowId !== undefined && priceComparisonWindowId !== windowId) return;
   if (activeTaiwanTabId !== tabId && exchangeContext) hideNeedMatchAnalysis();
   if (currentView === "prices" && priceComparisonTabId !== undefined && tabId !== priceComparisonTabId) showView("home");
   void initializePageState();
@@ -748,6 +751,7 @@ async function requestPriceComparison(): Promise<void> {
     if (typeof tab?.id !== "number") throw new Error("Open a supported product page first.");
     if (controller.signal.aborted) return;
     priceComparisonTabId = tab.id;
+    priceComparisonWindowId = tab.windowId;
     let response: unknown = await chrome.tabs.sendMessage(tab.id, { type: "DEHYPE_PRICE_COMPARISON" });
     if (controller.signal.aborted) return;
     if (isTaiwanPriceSearchPlan(response)) {
@@ -755,7 +759,7 @@ async function requestPriceComparison(): Promise<void> {
       officialSearchLink.href = taiwanSearchUrl(plan.retailer, plan.searchKeyword);
       officialSearchLink.hidden = false;
       priceStatus.textContent = `正在搜尋 ${retailers[plan.retailer]}「${plan.searchKeyword}」…`;
-      response = await compareTaiwanPrices(chrome.tabs, plan, controller.signal);
+      response = await compareTaiwanPrices(chrome.tabs, plan, controller.signal, chrome.windows);
       if (!response) {
         officialSearchLink.href = taiwanSearchUrl(plan.retailer, plan.fallbackKeyword ?? plan.searchKeyword);
         throw new Error("尚未讀到可比較的標價。你可以開啟官方搜尋頁，查看是否需要驗證或調整關鍵字，再執行比價。");
@@ -782,6 +786,7 @@ async function exitPriceComparison(): Promise<void> {
   priceSearchAbort?.abort();
   const tabId = priceComparisonTabId;
   priceComparisonTabId = undefined;
+  priceComparisonWindowId = undefined;
   clearPriceComparisonView();
   try {
     if (typeof tabId === "number") {
@@ -903,15 +908,6 @@ function isPageStateResponse(value: unknown): value is GetPageStateResponse {
     typeof value.supportedProduct === "boolean" &&
     (value.localNeutralization === undefined || typeof value.localNeutralization === "boolean") &&
     (value.retailer === undefined || isRetailer(value.retailer));
-}
-
-function isSupportedTemuProductUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return /(^|\.)temu\.com$/i.test(url.hostname) && /-g-\d+\.html(?:$|[?#])/i.test(value);
-  } catch {
-    return false;
-  }
 }
 
 function isViewName(value: string | undefined): value is ViewName {

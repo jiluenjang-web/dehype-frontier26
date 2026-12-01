@@ -79,6 +79,26 @@ describe("DecisionReplayRecorder active views", () => {
 });
 
 describe("DecisionReplayRecorder product clicks", () => {
+  it("waits for real Temu product data before writing metadata to replay", () => {
+    document.title = "Pending mug - Temu";
+    document.body.innerHTML = "<section><h1>Pending mug</h1></section>";
+    window.history.replaceState({}, "", "https://www.temu.com/ca/mug-g-1.html");
+    const events: DecisionEvent[] = [];
+    const recorder = new DecisionReplayRecorder({ document, adapter: new TemuProductAdapter(),
+      sendEvent: (event) => events.push(event), now: () => 1000 });
+    recorder.start();
+    try {
+      expect(events).toEqual([]);
+      document.body.insertAdjacentHTML("beforeend", '<span data-testid="current-price">$19.99</span>');
+      recorder.refresh();
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ action: "PRODUCT_VIEW", product: { currentPrice: "$19.99" } });
+    } finally {
+      recorder.stop();
+      document.title = "";
+    }
+  });
+
   it("adds the active product snapshot to commerce actions", () => {
     document.body.innerHTML = `
       <h1 class="_25g_jM0z">Ceramic mug</h1>

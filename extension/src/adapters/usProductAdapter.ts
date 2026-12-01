@@ -6,10 +6,17 @@ import { visibleProductText, visibleProductTextWithAmazonBuyBox } from "./taiwan
 export const usProductSummary = { amazon: "#dp, #dp-container", ebay: "main" };
 export const usProductTitles = { amazon: "#title #productTitle, #productTitle:not(input)", ebay: "h1.x-item-title__mainTitle, .x-item-title h1" };
 
+// The product summary shows the active offer. The buy box can list several offers at once.
 const amazonCurrent = [
-  '#corePrice_feature_div .a-price:not(.a-text-price) .a-offscreen, #corePriceDisplay_desktop_feature_div .a-price.priceToPay .a-offscreen',
+  '#corePriceDisplay_desktop_feature_div .a-price.priceToPay:not(.a-text-price)',
+  '#corePrice_feature_div .a-price:not(.a-text-price) .a-offscreen',
   '#corePriceDisplay_desktop_feature_div .a-price:not(.a-text-price) .a-offscreen, #price_inside_buybox, #priceblock_ourprice, #priceblock_dealprice',
   'form#addToCart .a-price.priceToPay:not(.a-text-price) .a-offscreen, form#addToCart #newBuyBoxPrice',
+];
+// eBay may append “or Best Offer” to the primary price container.
+const ebayCurrent = [
+  '.x-price-primary .x-price-primary__price',
+  '.x-price-primary',
 ];
 const offerSelectors = {
   amazon: '#couponFeature .couponLabelText, #couponText, #corePriceDisplay_desktop_feature_div .savingsPercentage, #corePrice_feature_div .savingsPercentage',
@@ -17,15 +24,19 @@ const offerSelectors = {
 };
 
 function firstPrice(root: Element, retailer: UsRetailer) {
-  const selectors = retailer === "amazon" ? amazonCurrent : [".x-price-primary"];
+  const selectors = retailer === "amazon" ? amazonCurrent : ebayCurrent;
   const readPriceText = retailer === "amazon" ? visibleProductTextWithAmazonBuyBox : visibleProductText;
   for (const selector of selectors) {
     const prices = [...root.querySelectorAll(selector)].flatMap((element) => {
       if (element.closest('del, s, .a-text-strike, .a-text-price:not(.a-price)')) return [];
-      const price = parseMarketplacePrice(readPriceText(element));
+      const text = readPriceText(element);
+      if (!text) return [];
+      const announced = retailer === "amazon" && element.matches(".a-price")
+        ? element.querySelector(".a-offscreen") : null;
+      const price = (announced && parseMarketplacePrice(readPriceText(announced))) || parseMarketplacePrice(text);
       return price ? [price] : [];
     });
-    const distinct = new Map(prices.map((price) => [price.priceStr, price]));
+    const distinct = new Map(prices.map((price) => [`${price.currency} ${price.price}`, price]));
     if (distinct.size > 0) return distinct.size === 1 ? distinct.values().next().value : undefined;
   }
   return undefined;

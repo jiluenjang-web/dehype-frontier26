@@ -17,6 +17,17 @@ describe("Taiwan retailer Need Match", () => {
     expect(result.status).toBe("mismatched");
   });
 
+  it("matches explicit capacity with or without a space and preserves the numeric boundary", () => {
+    const need = { ...emptyUserNeed(), mustHave: ["500 ml", "500ml", "500 毫升", "50ml"] };
+    for (const name of ["不銹鋼真空保溫瓶500ml(JNL-S500)", "容量：500 毫升"]) {
+      expect(evaluateTaiwanNeedMatch({ name }, need).mustHave.map(({ status }) => status))
+        .toEqual(["matched", "matched", "matched", "unknown"]);
+    }
+    for (const name of ["保溫瓶1500ml", "保溫瓶2,500ml", "可調容量250–500ml"]) {
+      expect(evaluateTaiwanNeedMatch({ name }, need).mustHave.every(({ status }) => status === "unknown")).toBe(true);
+    }
+  });
+
   it("does not assume a price from a range or a foreign currency", () => {
     const need = { ...emptyUserNeed(), budgetCurrency: "TWD" as const, maxBudget: 500 };
     for (const price of [undefined, "$300–$650", "US$30", "優惠券折 $20"]) {

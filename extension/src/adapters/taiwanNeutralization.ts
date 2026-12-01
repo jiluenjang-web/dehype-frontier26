@@ -127,7 +127,10 @@ const rules: Record<Retailer, Rule[]> = {
     { selector: '.x-price-section [class*="countdown"], .x-price-section [class*="endTime"], .x-timer', reason: "countdown" },
     { selector: '.x-quantity__availability', reason: "scarcity", match: (element) => /^(?:last one|only one left|only \d+ left)$/i.test(text(element)) },
     { selector: '.x-watch-count, .x-social-proof, .x-urgency', reason: "social-proof" },
-    { selector: '.x-price-section :is(div, span)', reason: "countdown", match: (element) => element.childElementCount === 0 && /^sale ends in:/i.test(text(element)) },
+    { selector: '#RightSummaryPanel :is(span, small), .x-price-section :is(span, small)', reason: "promotion",
+      match: (element) => element.childElementCount === 0 && /^\(\d+(?:\.\d+)?%\s+off\)$/i.test(text(element)) },
+    { selector: '#RightSummaryPanel :is(div, span), .x-price-section :is(div, span)', reason: "countdown",
+      match: (element) => /^sale ends in:[\d:\sdhms]*$/i.test(text(element)) },
   ],
 };
 

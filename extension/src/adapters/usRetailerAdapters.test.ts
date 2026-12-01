@@ -80,6 +80,42 @@ describe("Amazon.com and eBay.com", () => {
     expect(readPromotionPage(document, url).currentPrice).toBeUndefined();
   });
 
+  it("uses Amazon’s visible sale price when the buy box lists Prime and general offers", () => {
+    const url = "https://www.amazon.com/dp/B0CNQ6S8QD";
+    document.body.innerHTML = `<main id="dp"><h1 id="productTitle">Bottle sleeve</h1>
+      <div id="corePrice_feature_div">
+        <span class="a-price"><span class="a-offscreen">TWD158.02</span></span>
+        <span class="a-price"><span class="a-offscreen">TWD197.60</span></span>
+      </div>
+      <div id="corePriceDisplay_desktop_feature_div">
+        <span class="a-price priceToPay"><span class="a-offscreen"></span><span aria-hidden="true"><span>TWD158</span><span>.</span><span>02</span></span></span>
+        <div hidden><span class="a-price priceToPay"><span class="a-offscreen">TWD197.60</span></span></div>
+      </div></main>`;
+    expect(readPromotionPage(document, url).currentPrice).toBe("TWD 158.02");
+    const summary = document.querySelector("#corePriceDisplay_desktop_feature_div")!;
+    summary.querySelector("[aria-hidden]")!.textContent = "TWD131.63";
+    expect(createTaiwanReplayAdapter("amazon").extractProductInfo(document, url).currentPrice?.value).toBe("TWD 131.63");
+    summary.remove();
+    expect(readPromotionPage(document, url).currentPrice).toBeUndefined();
+  });
+
+  it("reads eBay’s fixed price before ‘or Best Offer’, without using converted prices or shipping", () => {
+    const url = "https://www.ebay.com/itm/257182199533";
+    document.body.innerHTML = ebayPage.replace(
+      '<div class="x-price-primary">US $33.59</div>',
+      '<div class="x-price-primary"><span class="x-price-primary__price"><span class="ux-textspans">US $47.49</span></span>' +
+        '<span class="x-price-primary__orBestOffer">or Best Offer</span></div>',
+    ).replace("Approximately NT$1,106", "Approximately NT$1,564");
+    const product = readPromotionPage(document, url);
+    expect(product.currentPrice).toBe("USD 47.49");
+    expect(createTaiwanReplayAdapter("ebay").extractProductInfo(document, url).currentPrice?.value).toBe("USD 47.49");
+    const budget = { ...emptyUserNeed(), budgetCurrency: "TWD" as const, maxBudget: 2000 };
+    expect(evaluateTaiwanNeedMatch({ name: product.product, price: product.currentPrice, marketplace: true }, budget).budget)
+      .toMatchObject({ status: "unknown", explanation: expect.stringContaining("item price is in USD") });
+    document.querySelector(".x-price-primary__price")!.textContent = "US $47.49 to US $125.00";
+    expect(readPromotionPage(document, url).currentPrice).toBeUndefined();
+  });
+
   it("keeps a Taiwan budget in TWD after switching to Amazon and eBay", async () => {
     const values: Record<string, unknown> = {};
     const storage = { get: async () => values, set: async (next: Record<string, unknown>) => Object.assign(values, next) };

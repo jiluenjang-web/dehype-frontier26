@@ -27,9 +27,12 @@ export function evaluateTaiwanNeedMatch(facts: TaiwanNeedMatchFacts, need: UserN
   const evidence = [facts.variant, facts.name, facts.description].filter((value): value is string => Boolean(value));
   const evaluate = (items: string[], exclude = false): NeedMatchItem[] => items.map((requirement) => {
     const term = normalize(requirement);
+    const capacity = /^(\d+(?:\.\d+)?)\s*(ml|毫升)$/.exec(term);
+    const capacityPattern = capacity && new RegExp(`(?<![0-9.,a-z~～–—-])${capacity[1]!.replace(".", "\\.")}\\s*(?:ml(?![a-z0-9])|毫升)`);
     const supported = term.length >= 2 && evidence.some((value) =>
       !/(?:不含|無添加|沒有|未配備|不支援|不包含|不適用|\b(?:without|not|no)\b)/i.test(value) &&
       value.split(/[|｜【】()[\]（）\n·]/).some((segment) => normalize(segment) === term ||
+        capacityPattern?.test(normalize(segment)) ||
         (facts.marketplace && /^[a-z0-9][a-z0-9 -]+$/.test(term) &&
           new RegExp(`(?:^|[^a-z0-9])${term}(?:$|[^a-z0-9])`).test(normalize(segment)))));
     return {

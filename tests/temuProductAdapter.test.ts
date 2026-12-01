@@ -35,7 +35,17 @@ describe("TemuProductAdapter", () => {
     const adapter = createAdapter();
 
     expect(adapter.isSupportedPage(productUrl)).toBe(true);
+    expect(adapter.isSupportedPage("https://www.temu.com/ca-zh-Hans/保溫瓶-g-606223558656569.html")).toBe(true);
     expect(adapter.isSupportedPage("https://www.temu.com/?is_back=1")).toBe(false);
+  });
+
+  it("reads the selected Temu detail radio label for replay", () => {
+    const document = new DOMParser().parseFromString(`<div id="rightContent">
+      <h1>水壺</h1><span data-testid="current-price">CA$13.60</span>
+      <div role="radio" aria-checked="false">白色彩虹</div>
+      <div role="radio" aria-checked="true" aria-label="黑月亮"><img alt="黑月亮"></div>
+    </div>`, "text/html");
+    expect(createAdapter().extractProductInfo(document, productUrl).selectedVariant).toBe("黑月亮");
   });
 
   it("extracts the supported ProductInfo fields", () => {
@@ -171,6 +181,13 @@ describe("TemuProductAdapter", () => {
     expect(() => adapter.extractProductInfo(document, productUrl)).toThrow(
       "The Temu product name could not be extracted.",
     );
+  });
+
+  it("rejects a verification screen even if the requested product stays in metadata", () => {
+    const page = new DOMParser().parseFromString(
+      '<meta property="og:title" content="Portable bottle - Temu"><body><div>安全验证</div><p>请点击图片。</p></body>', "text/html",
+    );
+    expect(() => new TemuProductAdapter().extractProductInfo(page, "https://www.temu.com/ca/bottle-g-1.html")).toThrow("Temu verification");
   });
 
   it("uses product metadata when the detail name class is unavailable", () => {

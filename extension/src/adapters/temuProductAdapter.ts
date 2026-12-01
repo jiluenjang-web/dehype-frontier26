@@ -1,3 +1,4 @@
+import { isSupportedTemuProductUrl } from "../shared/temuUrl";
 import type { ProductElement, ProductInfo } from "../shared/productInfo";
 import { cleanAuditText, MAX_AUDIT_LINES, standardShippingThreshold, type AuditLine, type AuditSnapshot } from "../shared/promotionAudit";
 import {
@@ -11,7 +12,6 @@ import {
 
 type IdFactory = (element?: Element) => string;
 
-const TEMU_HOSTS = new Set(["temu.com", "www.temu.com"]);
 const DISCOUNT_SELECTOR = "._1lS1CJSS.PjdWJn3s";
 const SUPPRESSION_RULES = [
   {
@@ -167,6 +167,17 @@ function findFirst(document: Document, selectors: readonly string[]): Element | 
   }
   return undefined;
 }
+
+const SELECTED_VARIANT = [
+  '[data-testid*="variant" i] [aria-checked="true"]',
+  '[data-testid*="variant" i] [aria-selected="true"]',
+  '[data-testid="selected-variant"]',
+  '[data-variant-id][aria-checked="true"]',
+  '[data-variant-id][aria-selected="true"]',
+  '[data-sku-id][aria-checked="true"]',
+  '[data-sku-id][aria-selected="true"]',
+  '#rightContent [role="radio"][aria-checked="true"]',
+] as const;
 
 const OFFER_HIDDEN = '[hidden], [aria-hidden="true"]';
 const VARIANT_SCOPE = '[data-variant-id], [data-sku-id]';
@@ -361,16 +372,7 @@ export class TemuProductAdapter implements ProductAdapter {
   public constructor(private readonly idFactory: IdFactory = defaultIdFactory) {}
 
   public isSupportedPage(rawUrl: string): boolean {
-    try {
-      const url = new URL(rawUrl);
-      return (
-        url.protocol === "https:" &&
-        TEMU_HOSTS.has(url.hostname) &&
-        /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?[^/]+-g-\d+\.html$/i.test(url.pathname)
-      );
-    } catch {
-      return false;
-    }
+    return isSupportedTemuProductUrl(rawUrl);
   }
 
   public extractPromotionSnapshot(document: Document, pageUrl: string): AuditSnapshot {
@@ -380,15 +382,7 @@ export class TemuProductAdapter implements ProductAdapter {
     if (!product || /^(?:temu|access denied|security check|verify you are human)[.!]?$/i.test(product)) {
       throw new Error("The product details did not load. Wait for the Temu product page and try again.");
     }
-    const variant = findFirst(document, [
-      '[data-testid*="variant" i] [aria-checked="true"]',
-      '[data-testid*="variant" i] [aria-selected="true"]',
-      '[data-testid="selected-variant"]',
-      '[data-variant-id][aria-checked="true"]',
-      '[data-variant-id][aria-selected="true"]',
-      '[data-sku-id][aria-checked="true"]',
-      '[data-sku-id][aria-selected="true"]',
-    ]);
+    const variant = findFirst(document, SELECTED_VARIANT);
     const lines: AuditLine[] = [];
     const seen = new Set<string>();
     // A product shipping quote may be plain text with no promotion test ID.
@@ -447,14 +441,18 @@ export class TemuProductAdapter implements ProductAdapter {
     };
   }
 
-  public extractProductInfo(document: Document, pageUrl: string): ProductInfo {
+  public extractProductInfo(document: Document, pageUrl: string): ProductInfo & { selectedVariant?: string } {
     if (!this.isSupportedPage(pageUrl)) {
       throw new Error("The page is not a supported Temu product page.");
     }
 
-    const name =
-      toProductElement(findFirst(document, SELECTORS.name), this.idFactory) ??
-      nameFallback(document, this.idFactory);
+    const visibleName = toProductElement(findFirst(document, SELECTORS.name), this.idFactory);
+    if (!visibleName && /(?:安全[验驗][证證]|security verification)\s*(?:请|請|please)/i.test(
+      document.body?.innerText ?? document.body?.textContent ?? "",
+    )) {
+      throw new Error("Complete the Temu verification before continuing.");
+    }
+    const name = visibleName ?? nameFallback(document, this.idFactory);
     if (!name) throw new Error("The Temu product name could not be extracted.");
 
     let currentPrice = toPriceProductElement(
@@ -509,7 +507,9 @@ export class TemuProductAdapter implements ProductAdapter {
       this.idFactory,
     );
 
-    const productInfo: ProductInfo = { name };
+    const variant = findFirst(document, SELECTED_VARIANT);
+    const selectedVariant = variant && cleanAuditText(variant.getAttribute("aria-label") || textValue(variant));
+    const productInfo: ProductInfo & { selectedVariant?: string } = { name, ...(selectedVariant && { selectedVariant }) };
     if (originalPrice) productInfo.originalPrice = originalPrice;
     if (currentPrice) productInfo.currentPrice = currentPrice;
     if (discount) productInfo.discount = discount;
@@ -517,6 +517,12 @@ export class TemuProductAdapter implements ProductAdapter {
     if (description) productInfo.description = description;
     if (stockAmount) productInfo.stockAmount = stockAmount;
     return productInfo;
+  }
+
+  public isProductReadyForReplay(document: Document, product: ProductInfo): boolean {
+    const productImage = findFirst(document, SELECTORS.image);
+    return Boolean(product.currentPrice || product.originalPrice ||
+      (productImage?.tagName === "IMG" && !productImage.closest('[hidden], [aria-hidden="true"]')));
   }
 
   public findNeutralizationTargets(document: Document): NeutralizationTarget[] {
