@@ -1,6 +1,16 @@
 :root { color-scheme: light; --paper:#f3f0e9; --paper-deep:#e7e3da; --ink:#171716; --muted:#77756e; --line:#d8d4ca; --red:#e04b38; --yellow:#ddb84a; --blue:#718ea3; --purple:#9480a4; --green:#537968; --dark:#20211f; font-family:"Manrope",system-ui,sans-serif; color:var(--ink); background:var(--paper); }
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
+.neutralization-comparison { margin-top:14px; }
+.neutralization-comparison h2 { font-size:20px; }
+.neutralization-comparison p { margin-top:6px; font-size:12px; }
+.neutralization-changes { display:grid; gap:10px; margin:12px 0 0; padding:0; list-style:none; }
+.neutralization-changes > li { border:1px solid var(--line); background:#fffdf9; padding:9px; }
+.neutralization-changes h3 { font-size:11px; line-height:1.4; }
+.neutralization-changes dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:8px 0 0; }
+.neutralization-changes dl > div { border-top:1px solid var(--line); padding-top:6px; min-width:0; }
+.neutralization-changes dt { font-size:10px; font-weight:700; }
+.neutralization-changes dd { overflow-wrap:anywhere; margin:4px 0 0; font-size:12px; line-height:1.45; }
 body { min-width:280px; margin:0; background:var(--paper); }
 button,input,textarea,select { font:inherit; }
 button { color:inherit; cursor:pointer; }

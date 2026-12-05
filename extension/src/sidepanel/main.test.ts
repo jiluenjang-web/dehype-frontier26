@@ -85,11 +85,23 @@ describe("Dehype side panel", () => {
 
   it("restores the Neutralize button state from the active product page", async () => {
     pageState.neutralized = true;
+    pageState.neutralizationReport = { total: 1, changes: [
+      { action: "rewritten", reason: "scarcity", before: "Only 3 left!", after: "3 available" },
+    ] };
     await import("./main.js");
     await vi.waitFor(() =>
       expect(button("#neutralize-button").textContent).toBe("Restore original page"),
     );
     expect(element("#neutralize-state").textContent).toBe("Neutralized ✓");
+    expect(element("#neutralization-comparison").hidden).toBe(false);
+    expect(element("#neutralization-changes").textContent).toContain("Only 3 left!");
+    expect(element("#neutralization-changes").textContent).toContain("3 available");
+
+    pageState.neutralizationReport = { total: 0, changes: [] };
+    messageListener({ type: "DEHYPE_NEUTRALIZATION_UPDATED" }, { tab: { id: 81 } });
+    expect(element("#neutralization-changes").textContent).toContain("Only 3 left!");
+    messageListener({ type: "DEHYPE_NEUTRALIZATION_UPDATED" }, { tab: { id: 42 } });
+    await vi.waitFor(() => expect(element("#neutralization-changes").children).toHaveLength(0));
   });
 
   it("runs local retailer neutralization and restore without saving provider settings", async () => {
@@ -102,14 +114,24 @@ describe("Dehype side panel", () => {
       type: "DEHYPE_REBUILD_CURRENT_PRODUCT_RESULT",
       productInfo: { name: { id: "preserved", value: "保溫杯" } },
       source: "structural", appliedFields: [], suppressedElementCount: 2, deemphasizedElementCount: 0,
+      neutralizationReport: { total: 2, changes: [
+        { action: "hidden", reason: "countdown", before: "<img src=x> Sale ends in 30 seconds", after: "" },
+        { action: "softened", reason: "promotion", before: "Buy now", after: "Buy now" },
+      ] },
     });
     button("#neutralize-button").click();
     await vi.waitFor(() => expect(button("#neutralize-button").textContent).toBe("Restore original page"));
     expect(tabsSendMessage.mock.lastCall?.[1]).toEqual({ type: "DEHYPE_REBUILD_CURRENT_PRODUCT" });
     expect(storage.set).not.toHaveBeenCalled();
+    expect(element("#neutralization-comparison-status").textContent).toBe("2 changes on this page.");
+    expect(element("#neutralization-changes").textContent).toContain("<img src=x> Sale ends in 30 seconds");
+    expect(document.querySelector("#neutralization-changes img")).toBeNull();
+    expect(element("#neutralization-changes").textContent).toContain("Hidden from view");
     tabsSendMessage.mockResolvedValueOnce({ type: "DEHYPE_RESTORE_CURRENT_PRODUCT_RESULT" });
     button("#neutralize-button").click();
     await vi.waitFor(() => expect(button("#neutralize-button").textContent).toBe("Neutralize this page"));
+    expect(element("#neutralization-comparison").hidden).toBe(true);
+    expect(element("#neutralization-changes").children).toHaveLength(0);
     expect(button("#compare-prices-button").disabled).toBe(false);
   });
 

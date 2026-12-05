@@ -7,6 +7,7 @@ import { ebayDescriptionItem, EBAY_DESCRIPTION_REQUEST, isEbayDescriptionLines, 
 import { listenForEbayDescription } from "./ebayDescriptionFrame";
 import { AUDIT_REQUEST, type AuditSnapshot } from "../shared/promotionAudit";
 import { AI_SETTINGS_KEY } from "../shared/aiSettings";
+import { NEUTRALIZATION_DETAIL_LIMIT, NEUTRALIZATION_UPDATED, neutralizationExcerpt, type NeutralizationChange, type NeutralizationReport } from "../shared/neutralizationChanges";
 import { validateNeedMatchResult } from "../shared/needMatch";
 import { applyTaiwanNeedMatchModel, evaluateTaiwanNeedMatch, TAIWAN_NEED_MATCH_AI, TAIWAN_NEED_MATCH_GET, TAIWAN_NEED_MATCH_UPDATED, type TaiwanNeedMatchView } from "../shared/taiwanNeedMatch";
 import { TemuSearchAdapter } from "../adapters/temuSearchAdapter";
@@ -80,6 +81,7 @@ let activeRebuild: InlineRebuildHandle | undefined;
 let activeResponse: RebuildCurrentProductResponse | undefined;
 let ebayDescriptionRestoreToken: string | undefined;
 let ebaySpecificsSummary: HTMLElement | undefined;
+let ebayCopyChanges: NeutralizationChange[] = [];
 let stopNavigationMonitor: (() => void) | undefined;
 let activeRebuildUrl: string | undefined;
 let pendingNeedMatchTimer: number | undefined;
@@ -149,8 +151,11 @@ export async function waitForCurrentProduct(
 }
 
 export async function rebuildCurrentProduct(useAiForTaiwanRetail = false): Promise<ContentResponse> {
-  if (activeRebuildUrl !== undefined && activeRebuildUrl !== window.location.href) restoreCurrentProduct();
-  if (activeResponse && activeRebuild?.targetsAreConnected()) return activeResponse;
+  const pageUrl = window.location.href;
+  if (activeRebuildUrl !== undefined && activeRebuildUrl !== pageUrl) restoreCurrentProduct();
+  if (activeResponse && activeRebuild?.targetsAreConnected()) {
+    return { ...activeResponse, neutralizationReport: changeReport(activeRebuild, ebayCopyChanges) };
+  }
   if (activeRebuild) restoreCurrentProduct();
 
   const retailer = productPageRetailer(window.location.href);
@@ -163,12 +168,17 @@ export async function rebuildCurrentProduct(useAiForTaiwanRetail = false): Promi
       "Open a supported Temu product detail page and try again.",
     );
   }
+  if (window.location.href !== pageUrl) return errorResponse("rebuild", "The product page changed. Try again on the current page.");
 
   let pendingRebuild: InlineRebuildHandle | undefined;
   try {
     const neutralized = await requestNeutralizedValues(
       toValueOnlyProductInfo(productInfo),
     );
+    if (window.location.href !== pageUrl) return errorResponse("rebuild", "The product page changed. Try again on the current page.");
+    if (activeResponse && activeRebuild?.targetsAreConnected()) {
+      return { ...activeResponse, neutralizationReport: changeReport(activeRebuild, ebayCopyChanges) };
+    }
     const neutralizedProductInfo = mergeNeutralizedValuesIntoProductInfo(
       productInfo,
       neutralized.productValues,
@@ -206,6 +216,7 @@ export async function rebuildCurrentProduct(useAiForTaiwanRetail = false): Promi
       appliedFields: rebuild.appliedFields,
       suppressedElementCount: rebuild.suppressedElementCount,
       deemphasizedElementCount: rebuild.deemphasizedElementCount,
+      neutralizationReport: changeReport(rebuild),
     };
     if (neutralized.fallbackReason) {
       response.fallbackReason = neutralized.fallbackReason;
@@ -231,11 +242,26 @@ export function restoreCurrentProduct(): RestoreCurrentProductResponse {
   taiwanOriginalCopy = undefined;
   ebaySpecificsSummary?.remove();
   ebaySpecificsSummary = undefined;
+  ebayCopyChanges = [];
   void restoreEbayDescription();
   activeRebuildUrl = undefined;
   stopNavigationMonitor?.();
   stopNavigationMonitor = undefined;
   return { type: "DEHYPE_RESTORE_CURRENT_PRODUCT_RESULT" };
+}
+
+function changeReport(rebuild: InlineRebuildHandle, frameChanges: NeutralizationChange[] = []): NeutralizationReport {
+  const changes = [...rebuild.getChanges(), ...frameChanges];
+  return { changes: changes.slice(0, NEUTRALIZATION_DETAIL_LIMIT), total: changes.length };
+}
+
+function notifyNeutralizationUpdated(): void {
+  void chrome.runtime.sendMessage({ type: NEUTRALIZATION_UPDATED }).catch(() => {});
+}
+
+function restoreFromPage(): void {
+  restoreCurrentProduct();
+  notifyNeutralizationUpdated();
 }
 
 function restoreEbayDescription(): Promise<unknown> | undefined {
@@ -250,6 +276,7 @@ async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise
   if (!surface) return errorResponse("rebuild", "商品頁尚未載入，請重新整理後再試。");
   let rebuild: InlineRebuildHandle | undefined;
   let frameRestoreToken: string | undefined;
+  const frameChanges: NeutralizationChange[] = [];
   let summary: HTMLElement | undefined;
   try {
     const snapshot = readPromotionPage(document, pageUrl);
@@ -272,7 +299,9 @@ async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise
       if (window.location.href !== pageUrl || !surface.isConnected) {
         return errorResponse("rebuild", "商品頁已變更，請在目前的商品頁重新操作。");
       }
-      if (activeResponse && activeRebuild?.targetsAreConnected()) return activeResponse;
+      if (activeResponse && activeRebuild?.targetsAreConnected()) {
+        return { ...activeResponse, neutralizationReport: changeReport(activeRebuild, ebayCopyChanges) };
+      }
     }
     const copyRewrites = copy.flatMap(({ field, parts }) => {
       const lines = modelValues[field]?.trim().split(/\r?\n/);
@@ -289,6 +318,14 @@ async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise
       if (isRecord(result) && isEbayDescriptionLines(result.lines)) {
         frameRestoreToken = frame.token;
         frameDescription = result.lines.join("\n");
+        if (result.lines.length === frame.lines.length) {
+          for (const [index, after] of result.lines.entries()) {
+            const before = frame.lines[index];
+            if (before !== undefined && before !== after) {
+              frameChanges.push({ action: "rewritten", reason: "product-copy", before: neutralizationExcerpt(before), after: neutralizationExcerpt(after) });
+            }
+          }
+        }
       }
       if (window.location.href !== pageUrl || !surface.isConnected) {
         throw new Error("商品頁已變更，請在目前的商品頁重新操作。");
@@ -325,6 +362,7 @@ async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise
       appliedFields,
       suppressedElementCount: rebuild.suppressedElementCount,
       deemphasizedElementCount: rebuild.deemphasizedElementCount,
+      neutralizationReport: changeReport(rebuild, frameChanges),
       ...(rebuild.rewrittenElementCount > 0 && { rewrittenElementCount: rebuild.rewrittenElementCount }),
       ...(fallbackReason && { fallbackReason }),
     };
@@ -332,6 +370,7 @@ async function rebuildTaiwanProduct(retailer: Retailer, useAi: boolean): Promise
     activeResponse = response;
     ebayDescriptionRestoreToken = frameRestoreToken;
     ebaySpecificsSummary = summary;
+    ebayCopyChanges = frameChanges;
     if (rebuild.appliedFields.length > 0) {
       taiwanOriginalCopy = { name: snapshot.product, description: copy.find(({ field }) => field === "description")?.value };
     }
@@ -493,9 +532,11 @@ export function handleContentMessage(
   if (message.type === "DEHYPE_GET_PAGE_STATE") {
     const retailer = productPageRetailer(window.location.href);
     const localNeutralization = Boolean(retailer);
+    const rebuild = activeResponse && activeRebuild?.targetsAreConnected() ? activeRebuild : undefined;
     sendResponse({
       type: "DEHYPE_PAGE_STATE_RESULT",
-      neutralized: Boolean(activeResponse && activeRebuild?.targetsAreConnected()),
+      neutralized: Boolean(rebuild),
+      ...(rebuild && { neutralizationReport: changeReport(rebuild, ebayCopyChanges) }),
       priceComparisonActive: !isSupportedRetailOrigin(window.location.href) && sessionStorage.getItem(SEARCH_STATE_KEY) !== null,
       supportedProduct: localNeutralization || productAdapter.isSupportedPage(window.location.href),
       priceComparisonSupported: localNeutralization || Boolean(readTaiwanSearchLocation(window.location.href)) || productAdapter.isSupportedPage(window.location.href),
@@ -791,15 +832,24 @@ async function requestNeutralizedValues(
 function startNavigationMonitor(pageUrl: string, surface?: HTMLElement): void {
   stopNavigationMonitor?.();
   activeRebuildUrl = pageUrl;
+  let previousReport = activeResponse?.neutralizationReport;
+  const scan = (): void => {
+    if (!activeRebuild) return;
+    activeRebuild.neutralizeNewElements();
+    const report = changeReport(activeRebuild, ebayCopyChanges);
+    if (JSON.stringify(report) === JSON.stringify(previousReport)) return;
+    previousReport = report;
+    notifyNeutralizationUpdated();
+  };
   const checkUrl = (): void => {
     if (
       window.location.href !== pageUrl ||
       !activeRebuild?.targetsAreConnected()
     ) {
-      restoreCurrentProduct();
+      restoreFromPage();
       return;
     }
-    if (!surface) activeRebuild.neutralizeNewElements();
+    if (!surface) scan();
   };
   const observer = new MutationObserver(checkUrl);
   observer.observe(document.documentElement, { childList: true, subtree: true });
@@ -809,7 +859,7 @@ function startNavigationMonitor(pageUrl: string, surface?: HTMLElement): void {
     pendingScan = window.setTimeout(() => {
       pendingScan = undefined;
       checkUrl();
-      activeRebuild?.neutralizeNewElements();
+      scan();
     }, 50);
   }) : undefined;
   if (surface && surfaceObserver) {

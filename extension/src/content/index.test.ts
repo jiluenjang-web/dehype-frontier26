@@ -62,7 +62,19 @@ describe("content-script integration", () => {
     expect(responses.at(-1)).toMatchObject({
       neutralized: true,
       supportedProduct: true,
+      neutralizationReport: {
+        total: 3,
+        changes: expect.arrayContaining([
+          { action: "rewritten", reason: "product-copy", before: "HOT SALE Wireless Earbuds!", after: "Wireless Earbuds" },
+          { action: "hidden", reason: "countdown", before: "Flash sale 01:15:30", after: "" },
+          { action: "softened", reason: "promotion", before: "Add to cart", after: "Add to cart" },
+        ]),
+      },
     });
+    restoreCurrentProduct();
+    handleContentMessage({ type: "DEHYPE_GET_PAGE_STATE" }, (response) => responses.push(response));
+    expect(responses.at(-1)).toMatchObject({ neutralized: false });
+    expect(responses.at(-1)).not.toHaveProperty("neutralizationReport");
   });
 
   it("neutralizes once and restores the exact original DOM state", async () => {
@@ -109,6 +121,19 @@ describe("content-script integration", () => {
     expect(document.querySelector("[data-dehype-deemphasized]")).toBeNull();
   });
 
+  it("updates the report when Temu inserts a new countdown", async () => {
+    await rebuildCurrentProduct();
+    document.querySelector("main")?.insertAdjacentHTML("beforeend", '<div data-testid="countdown-secondary">Sale ends 00:15:30</div>');
+    await vi.waitFor(() => expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: "DEHYPE_NEUTRALIZATION_UPDATED" }));
+    const reply = vi.fn();
+    handleContentMessage({ type: "DEHYPE_GET_PAGE_STATE" }, reply);
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({ neutralizationReport: expect.objectContaining({
+      changes: expect.arrayContaining([
+        { action: "hidden", reason: "countdown", before: "Sale ends 00:15:30", after: "" },
+      ]),
+    }) }));
+  });
+
   it("waits for dynamically inserted essential product data", async () => {
     document.body.innerHTML = "<main></main>";
     const pending = waitForCurrentProduct(document, {
@@ -141,6 +166,10 @@ describe("content-script integration", () => {
       expect(document.querySelector("[data-dehype-replacement]")).toBeNull(),
     );
     expect(name?.textContent).toBe("HOT SALE Wireless Earbuds!");
+    const reply = vi.fn();
+    handleContentMessage({ type: "DEHYPE_GET_PAGE_STATE" }, reply);
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({ neutralized: false }));
+    expect(reply.mock.lastCall?.[0]).not.toHaveProperty("neutralizationReport");
   });
 
   it("suppresses a sale heading container and a promotional cart control added by text update", async () => {

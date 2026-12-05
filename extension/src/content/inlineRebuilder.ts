@@ -6,6 +6,7 @@ import type {
 import { PRODUCT_INFO_FIELDS } from "../shared/productInfo";
 import { DEHYPE_ELEMENT_ID } from "../adapters/productAdapter";
 import type { NeutralizationTarget } from "../adapters/productAdapter";
+import { neutralizationExcerpt, type NeutralizationChange } from "../shared/neutralizationChanges";
 
 const ORIGINAL_MARKER = "data-dehype-original-hidden";
 const REPLACEMENT_MARKER = "data-dehype-replacement";
@@ -29,6 +30,8 @@ interface ReplacementEntry {
 interface NeutralizationEntry {
   element: HTMLElement;
   action: NeutralizationTarget["action"];
+  reason: NeutralizationTarget["reason"];
+  before: string;
   marker?: typeof SUPPRESSED_MARKER | typeof DEEMPHASIZED_MARKER;
   originalMarker?: AttributeSnapshot;
   originalTextNodes?: Array<{ node: Text; value: string }>;
@@ -40,6 +43,7 @@ export interface InlineRebuildHandle {
   readonly suppressedElementCount: number;
   readonly deemphasizedElementCount: number;
   readonly rewrittenElementCount: number;
+  getChanges(): NeutralizationChange[];
   targetsAreConnected(): boolean;
   neutralizeNewElements(): number;
   restore(): void;
@@ -192,6 +196,8 @@ export function applyInlineRebuild(
           neutralizations.set(element, {
             element,
             action: target.action,
+            reason: target.reason,
+            before: ownText(element),
             originalTextNodes,
             replacementText: target.replacementText,
           });
@@ -205,6 +211,8 @@ export function applyInlineRebuild(
         neutralizations.set(element, {
           element,
           action: target.action,
+          reason: target.reason,
+          before: neutralizationExcerpt(element.textContent ?? ""),
           marker,
           originalMarker: snapshotAttribute(element, marker),
         });
@@ -214,12 +222,15 @@ export function applyInlineRebuild(
       }
       const marker = markerFor(target);
       if (existing) {
+        existing.reason = target.reason;
         element.setAttribute(marker, target.presentation);
         continue;
       }
       neutralizations.set(element, {
         element,
         action: target.action,
+        reason: target.reason,
+        before: neutralizationExcerpt(element.textContent ?? ""),
         marker,
         originalMarker: snapshotAttribute(element, marker),
       });
@@ -255,6 +266,37 @@ export function applyInlineRebuild(
     },
     get rewrittenElementCount() {
       return [...neutralizations.values()].filter(({ action }) => action === "rewrite-text").length;
+    },
+    getChanges() {
+      if (restored) return [];
+      const changes: NeutralizationChange[] = [];
+      const recordRewrite = (original: string, result: string, reason: NeutralizationChange["reason"]): void => {
+        if (original.replace(/\s+/g, " ").trim() === result.replace(/\s+/g, " ").trim()) return;
+        changes.push({ action: "rewritten", reason, before: neutralizationExcerpt(original), after: neutralizationExcerpt(result) });
+      };
+      for (const { source, replacement } of replacements) {
+        if (source.isConnected && replacement?.isConnected && replacement.hasAttribute(REPLACEMENT_MARKER)) {
+          recordRewrite(source.textContent ?? "", replacement.textContent ?? "", "product-copy");
+        }
+      }
+      for (const { node, original, replacement } of copyRewrites) {
+        if (node.isConnected && node.data === replacement) recordRewrite(original, replacement, "product-copy");
+      }
+      for (const { element, action, marker, reason, before, replacementText } of neutralizations.values()) {
+        if (!element.isConnected) continue;
+        if (action === "rewrite-text") {
+          const after = ownText(element);
+          if (after === replacementText) recordRewrite(before, after, reason);
+        } else if (marker && element.hasAttribute(marker)) {
+          if (action === "deemphasize") {
+            const text = neutralizationExcerpt(element.textContent ?? "");
+            changes.push({ action: "softened", reason, before: text, after: text });
+          } else {
+            changes.push({ action: "hidden", reason, before, after: "" });
+          }
+        }
+      }
+      return changes;
     },
     targetsAreConnected: () =>
       replacements.every(

@@ -1,4 +1,5 @@
 import type { Retailer } from "./retailers";
+import { isNeutralizationReport, type NeutralizationReport } from "./neutralizationChanges";
 
 /** One extracted product field and the DOM node it came from. */
 export interface ProductElement {
@@ -79,6 +80,7 @@ export interface RebuildCurrentProductResponse {
   deemphasizedElementCount: number;
   rewrittenElementCount?: number;
   fallbackReason?: string;
+  neutralizationReport?: NeutralizationReport;
 }
 
 export interface RestoreCurrentProductResponse {
@@ -97,6 +99,7 @@ export interface GetPageStateResponse {
   priceComparisonSupported?: boolean;
   localNeutralization?: boolean;
   retailer?: Retailer;
+  neutralizationReport?: NeutralizationReport;
 }
 
 export interface PriceComparisonRequest {
@@ -339,6 +342,7 @@ export function isRebuildCurrentProductResponse(
     value.deemphasizedElementCount >= 0 &&
     (value.rewrittenElementCount === undefined || (typeof value.rewrittenElementCount === "number" &&
       Number.isInteger(value.rewrittenElementCount) && value.rewrittenElementCount >= 0)) &&
+    (value.neutralizationReport === undefined || isNeutralizationReport(value.neutralizationReport)) &&
     (value.fallbackReason === undefined ||
       typeof value.fallbackReason === "string")
   );

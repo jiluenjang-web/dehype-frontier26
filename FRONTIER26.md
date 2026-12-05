@@ -11,4 +11,6 @@ Dehype is a Chrome extension that helps online shoppers review product facts and
 
 On December 5, 2026 (Taipei time), the existing redesign was integrated into a separate competition repository with its original Git history. This disclosure was added to document what the entry inherits. Codex assisted with repository integration and documentation.
 
-The integration itself did not add a new product feature. Any subsequent challenge-period implementation should be listed here with a commit or pull request and a description of the behavior it adds.
+The competition version adds a **Before and after** panel to the existing Neutralize workflow. It shows the original and neutralized wording, identifies why each listed item was hidden, softened, or rewritten, and refreshes when the page applies new changes. The existing restore action switches the product back to the original view. The comparison uses the extension's actual page changes and does not send its report to an AI provider.
+
+To try the feature, load the built extension, open a supported product page, and click **Neutralize this page** in the side panel. Inspect the comparison, then click **Restore original page** and confirm that the product listing returns to its original presentation. Codex assisted with the feature and regression tests.

@@ -39,6 +39,7 @@ import type {
   RebuildCurrentProductResponse,
 } from "../shared/productInfo.js";
 import { sendMessageToActiveTab } from "../shared/tabActions.js";
+import { isNeutralizationReport, NEUTRALIZATION_UPDATED, neutralizationActionLabels, neutralizationReasonLabels, type NeutralizationReport } from "../shared/neutralizationChanges.js";
 import {
   emptyUserNeed,
   loadUserNeed,
@@ -97,6 +98,9 @@ const neutralizeHeading = requiredElement<HTMLElement>("#neutralize-heading");
 const neutralizeDescription = requiredElement<HTMLElement>("#neutralize-description");
 const neutralizeAiOption = requiredElement<HTMLElement>("#neutralize-ai-option");
 const neutralizeAi = requiredElement<HTMLInputElement>("#neutralize-ai");
+const neutralizationComparison = requiredElement<HTMLElement>("#neutralization-comparison");
+const neutralizationComparisonStatus = requiredElement<HTMLElement>("#neutralization-comparison-status");
+const neutralizationChanges = requiredElement<HTMLUListElement>("#neutralization-changes");
 const settingsForm = requiredElement<HTMLFormElement>("#settings-form");
 const providerInput = requiredElement<HTMLSelectElement>("#provider");
 const modelInput = requiredElement<HTMLInputElement>("#model");
@@ -114,6 +118,8 @@ let isEditing = true;
 let needMatchViewRevision = 0;
 let activeTaiwanTabId: number | undefined;
 let pageStateRevision = 0;
+let activeProductTabId: number | undefined;
+let neutralizationRevision = 0;
 let priceComparisonRevision = 0;
 let savedNeed = emptyUserNeed();
 let priceComparisonTabId: number | undefined;
@@ -209,7 +215,11 @@ resetButton.addEventListener("click", async () => {
 
 if (globalThis.chrome?.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((message: unknown, sender) => {
-    if (typeof message === "object" && message !== null && "type" in message && message.type === TAIWAN_NEED_MATCH_UPDATED) {
+    if (isRecord(message) && message.type === NEUTRALIZATION_UPDATED) {
+      if (sender?.tab?.id !== undefined && sender.tab.id === activeProductTabId && isNeutralized) {
+        void refreshNeutralization(sender.tab.id);
+      }
+    } else if (typeof message === "object" && message !== null && "type" in message && message.type === TAIWAN_NEED_MATCH_UPDATED) {
       if (activeTaiwanTabId !== undefined && sender.tab?.id === activeTaiwanTabId && !isEditing) void initializeNeedMatchAnalysis();
     } else if (isPriceComparisonResult(message) && currentView === "prices" && (!sender?.tab || sender.tab.id === priceComparisonTabId)) {
       renderPriceComparison(message);
@@ -312,6 +322,8 @@ function showView(view: ViewName): void {
 async function initializePageState(): Promise<void> {
   const revision = ++pageStateRevision;
   let taiwanTabId: number | undefined;
+  activeProductTabId = undefined;
+  isNeutralized = false;
   localNeutralization = false;
   priceComparisonSupported = false;
   setProductAvailability("checking");
@@ -323,6 +335,7 @@ async function initializePageState(): Promise<void> {
       return;
     }
     const tabUrl = typeof tab.url === "string" ? tab.url : "";
+    activeProductTabId = tab.id;
     localNeutralization = Boolean(productPageRetailer(tabUrl));
     priceComparisonSupported = localNeutralization || isSupportedTemuProductUrl(tabUrl) || Boolean(readTaiwanSearchLocation(tabUrl));
     if (localNeutralization) taiwanTabId = tab.id;
@@ -338,7 +351,7 @@ async function initializePageState(): Promise<void> {
         if (!response.supportedProduct) setProductAvailability("unsupported");
         else {
           setProductAvailability("supported");
-          setNeutralized(response.neutralized);
+          setNeutralized(response.neutralized, response.neutralizationReport);
         }
         return;
       }
@@ -369,6 +382,7 @@ function setProductAvailability(
   neutralizeButton.hidden = availability !== "supported";
   neutralizeAiOption.hidden = true;
   neutralizeAi.checked = false;
+  if (availability !== "supported") renderNeutralizationReport(false);
   comparePricesButton.disabled = !priceComparisonSupported;
   comparePricesButton.title = priceComparisonSupported ? "" : "Open a supported product or retailer search page.";
   if (availability === "checking") {
@@ -387,22 +401,29 @@ function setProductAvailability(
 }
 
 async function toggleNeutralize(): Promise<void> {
+  const pageRevision = pageStateRevision;
+  ++neutralizationRevision;
   setBusy(true);
   setStatus(isNeutralized ? "Restoring the original page..." : "Neutralizing the current page...", "neutral");
   try {
     if (isNeutralized) {
       await sendMessageToActiveTab(chrome.tabs, chrome.scripting, { type: "DEHYPE_RESTORE_CURRENT_PRODUCT" });
+      if (pageRevision !== pageStateRevision) return;
+      ++neutralizationRevision;
       setNeutralized(false);
       setStatus("Original product page restored.", "success");
     } else {
       if (!localNeutralization) await saveCurrentSettings({ allowStructuralFallback: true });
+      if (pageRevision !== pageStateRevision) return;
       const useAiForTaiwanRetail = localNeutralization && neutralizeAi.checked;
       neutralizeAi.checked = false;
       const result = await sendMessageToActiveTab<RebuildCurrentProductResponse>(chrome.tabs, chrome.scripting, {
         type: "DEHYPE_REBUILD_CURRENT_PRODUCT",
         ...(useAiForTaiwanRetail && { useAiForTaiwanRetail }),
       });
-      setNeutralized(true);
+      if (pageRevision !== pageStateRevision) return;
+      ++neutralizationRevision;
+      setNeutralized(true, result.neutralizationReport);
       const message = useAiForTaiwanRetail
         ? result.source === "model"
           ? "AI rewrote product text. You can restore the original page at any time."
@@ -411,13 +432,26 @@ async function toggleNeutralize(): Promise<void> {
       setStatus(message, "success");
     }
   } catch (error) {
-    setStatus(errorMessage(error), "error");
+    if (pageRevision === pageStateRevision) setStatus(errorMessage(error), "error");
   } finally {
     setBusy(false);
   }
 }
 
-function setNeutralized(neutralized: boolean): void {
+async function refreshNeutralization(tabId: number): Promise<void> {
+  const pageRevision = pageStateRevision;
+  const revision = ++neutralizationRevision;
+  try {
+    const response: unknown = await chrome.tabs.sendMessage(tabId, { type: "DEHYPE_GET_PAGE_STATE" });
+    if (pageRevision === pageStateRevision && revision === neutralizationRevision && isPageStateResponse(response)) {
+      setNeutralized(response.neutralized, response.neutralizationReport);
+    }
+  } catch {
+    // A navigation update will load the state from the replacement page.
+  }
+}
+
+function setNeutralized(neutralized: boolean, report?: NeutralizationReport): void {
   isNeutralized = neutralized;
   neutralizeCard.dataset.state = neutralized ? "neutralized" : "ready";
   neutralizeState.textContent = neutralized ? "Neutralized ✓" : "Ready";
@@ -427,6 +461,41 @@ function setNeutralized(neutralized: boolean): void {
     : "Remove urgency and promotional pressure without hiding the product itself.";
   neutralizeButton.textContent = neutralized ? "Restore original page" : "Neutralize this page";
   neutralizeAiOption.hidden = neutralized || !localNeutralization || neutralizeButton.hidden;
+  renderNeutralizationReport(neutralized, report);
+}
+
+function renderNeutralizationReport(neutralized: boolean, report?: NeutralizationReport): void {
+  neutralizationComparison.hidden = !neutralized;
+  neutralizationChanges.replaceChildren();
+  if (!neutralized) {
+    neutralizationComparisonStatus.textContent = "";
+    return;
+  }
+  const rows = report?.changes ?? [];
+  const total = report?.total ?? 0;
+  neutralizationComparisonStatus.textContent = total > rows.length ? `Showing ${rows.length} of ${total} changes.`
+    : total === 0 ? "No promotional elements or text changes to list."
+    : `${total} ${total === 1 ? "change" : "changes"} on this page.`;
+  for (const change of rows) {
+    const item = document.createElement("li");
+    const reason = document.createElement("h3");
+    reason.textContent = `${neutralizationActionLabels[change.action]} · ${neutralizationReasonLabels[change.reason]}`;
+    const pair = document.createElement("dl");
+    for (const [label, text] of [
+      ["Original", change.before || "No text"],
+      ["Neutralized", change.action === "hidden" ? "Hidden from view" : change.after || "No text"],
+    ] as const) {
+      const column = document.createElement("div");
+      const term = document.createElement("dt");
+      const description = document.createElement("dd");
+      term.textContent = label;
+      description.textContent = text;
+      column.append(term, description);
+      pair.append(column);
+    }
+    item.append(reason, pair);
+    neutralizationChanges.append(item);
+  }
 }
 
 function updateProviderDefault(): void {
@@ -906,6 +975,7 @@ function isPageStateResponse(value: unknown): value is GetPageStateResponse {
     typeof value.priceComparisonActive === "boolean" &&
     (value.priceComparisonSupported === undefined || typeof value.priceComparisonSupported === "boolean") &&
     typeof value.supportedProduct === "boolean" &&
+    (value.neutralizationReport === undefined || isNeutralizationReport(value.neutralizationReport)) &&
     (value.localNeutralization === undefined || typeof value.localNeutralization === "boolean") &&
     (value.retailer === undefined || isRetailer(value.retailer));
 }

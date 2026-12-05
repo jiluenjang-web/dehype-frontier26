@@ -32,6 +32,37 @@ function markAsVisible(element: HTMLElement): void {
 }
 
 describe("inline page rebuilder", () => {
+  it("reports newly applied and removed offers without listing untouched product facts", () => {
+    document.body.innerHTML = '<main><p id="price">NT$429 · 500 mL</p><button id="cart">Add to cart</button></main>';
+    const cart = document.querySelector<HTMLButtonElement>("#cart")!;
+    const handle = applyInlineRebuild(document, undefined, {
+      source: "structural",
+      findNeutralizationTargets: () => Array.from(document.querySelectorAll<HTMLElement>(".offer"), (element) => ({
+        element, reason: "scarcity", action: "rewrite-text", presentation: "neutral-fact", replacementText: "3 available",
+      })),
+      onRestore: vi.fn(),
+    });
+    expect(handle.getChanges()).toEqual([]);
+
+    for (let cycle = 0; cycle < 3; cycle += 1) {
+      const offer = document.createElement("p");
+      offer.className = "offer";
+      offer.textContent = "Hurry! Only 3 left";
+      cart.before(offer);
+      expect(handle.neutralizeNewElements()).toBe(1);
+      expect(offer.textContent).toBe("3 available");
+      expect(handle.getChanges()).toEqual([{ action: "rewritten", reason: "scarcity", before: "Hurry! Only 3 left", after: "3 available" }]);
+      offer.remove();
+      handle.neutralizeNewElements();
+      expect(handle.getChanges()).toEqual([]);
+    }
+
+    handle.restore();
+    expect(document.querySelector("#price")?.textContent).toBe("NT$429 · 500 mL");
+    expect(document.querySelector("#cart")).toBe(cart);
+    expect(handle.getChanges()).toEqual([]);
+  });
+
   it("inserts neutral values without destroying source descendants", () => {
     document.body.innerHTML = `
       <h1 ${DEHYPE_ELEMENT_ID}="name-id"><span id="kept-child">Hot sale Mug!</span></h1>
